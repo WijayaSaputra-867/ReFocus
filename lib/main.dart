@@ -10,6 +10,7 @@ import 'screens/permissions_screen.dart';
 import 'screens/rules_screen.dart';
 import 'screens/stats_screen.dart';
 import 'services/advanced_features_service.dart';
+import 'services/platform_service.dart';
 import 'services/translation_service.dart';
 import 'theme.dart';
 
@@ -78,6 +79,14 @@ class _BootstrapState extends State<_Bootstrap> {
                         color: AppColors.accentIdle,
                       ),
                     ),
+                    const SizedBox(height: 14),
+                    const Text(
+                      'Refocus',
+                      style: TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 13,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -107,9 +116,10 @@ class RefocusApp extends StatelessWidget {
     final onboardingCompleted = context
         .watch<ProtectionNotifier>()
         .onboardingCompleted;
+    final tr = context.watch<TranslationService>();
 
     return MaterialApp(
-      title: 'Refocus',
+      title: tr.t('app_title'),
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
       home: onboardingCompleted ? const _Shell() : const OnboardingScreen(),
@@ -141,8 +151,16 @@ class _ShellState extends State<_Shell> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    final protection = context.read<ProtectionNotifier>();
     if (state == AppLifecycleState.resumed) {
-      context.read<ProtectionNotifier>().reloadFromStorage();
+      protection.reloadFromStorage();
+    } else if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      protection.flushTodayToLog();
+      if (protection.snap.protectionEnabled) {
+        PlatformService.startForegroundService();
+      }
     }
   }
 
@@ -156,6 +174,8 @@ class _ShellState extends State<_Shell> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    final tr = context.watch<TranslationService>();
+
     return Scaffold(
       backgroundColor: AppColors.background,
       body: IndexedStack(index: _idx, children: _screens),
@@ -165,31 +185,31 @@ class _ShellState extends State<_Shell> with WidgetsBindingObserver {
         selectedIndex: _idx,
         onDestinationSelected: (i) => setState(() => _idx = i),
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-        destinations: const [
+        destinations: [
           NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home),
-            label: 'Home',
+            icon: const Icon(Icons.home_outlined),
+            selectedIcon: const Icon(Icons.home),
+            label: tr.t('home'),
           ),
           NavigationDestination(
-            icon: Icon(Icons.apps_outlined),
-            selectedIcon: Icon(Icons.apps),
-            label: 'Apps',
+            icon: const Icon(Icons.apps_outlined),
+            selectedIcon: const Icon(Icons.apps),
+            label: tr.t('apps'),
           ),
           NavigationDestination(
-            icon: Icon(Icons.tune_outlined),
-            selectedIcon: Icon(Icons.tune),
-            label: 'Rules',
+            icon: const Icon(Icons.tune_outlined),
+            selectedIcon: const Icon(Icons.tune),
+            label: tr.t('rules'),
           ),
           NavigationDestination(
-            icon: Icon(Icons.bar_chart_outlined),
-            selectedIcon: Icon(Icons.bar_chart),
-            label: 'Stats',
+            icon: const Icon(Icons.bar_chart_outlined),
+            selectedIcon: const Icon(Icons.bar_chart),
+            label: tr.t('stats'),
           ),
           NavigationDestination(
-            icon: Icon(Icons.verified_user_outlined),
-            selectedIcon: Icon(Icons.verified_user),
-            label: 'Permissions',
+            icon: const Icon(Icons.verified_user_outlined),
+            selectedIcon: const Icon(Icons.verified_user),
+            label: tr.t('permissions'),
           ),
         ],
       ),

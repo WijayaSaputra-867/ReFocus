@@ -10,7 +10,7 @@ class BootReceiver : BroadcastReceiver() {
         if (action == Intent.ACTION_BOOT_COMPLETED || action == "android.intent.action.QUICKBOOT_POWERON") {
             // Only auto-start if protection was enabled by user
             val prefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-            val isEnabled = prefs.getBoolean("flutter.protection_enabled", true)
+            val isEnabled = prefs.getBoolean("flutter.protection_enabled", false)
             if (isEnabled) {
                 RefocusForegroundService.startService(context)
             }

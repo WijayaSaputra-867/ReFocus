@@ -13,8 +13,8 @@ class ProtectionNotifier extends ChangeNotifier {
   static Future<ProtectionNotifier> create() async {
     final n = ProtectionNotifier._();
     await n._load();
-    n._startForegroundWatcher();
     if (n._snap.protectionEnabled) {
+      n._startForegroundWatcher();
       PlatformService.startForegroundService();
     }
     return n;
@@ -67,8 +67,10 @@ class ProtectionNotifier extends ChangeNotifier {
       cooldownSeconds: _prefs.getInt(_kCooldown) ?? 15 * 60,
     );
 
+    // Seed the default apps only on first run. A saved-but-empty list means the
+    // user removed every protected app and must stay empty after a restart.
     final savedApps = _prefs.getStringList(_kApps);
-    if (savedApps != null && savedApps.isNotEmpty) {
+    if (savedApps != null) {
       _protectedApps = savedApps.toSet();
     } else {
       _prefs.setStringList(_kApps, _protectedApps.toList());
@@ -110,9 +112,6 @@ class ProtectionNotifier extends ChangeNotifier {
 
     _onboardingCompleted = _prefs.getBool(_kOnboardingCompleted) ?? false;
 
-    if (_snap.status == ProtectionStatus.cooldown && savedCooldown > 0) {
-      _startCooldownTicker();
-    }
   }
 
   void _rolloverIfNewDay() {
@@ -196,46 +195,77 @@ class ProtectionNotifier extends ChangeNotifier {
     'twitter': ['com.twitter.android', 'twitter', 'x'],
   };
 
-  void toggleApp(String appOrPkg) {
-    if (isAppProtected(appOrPkg)) {
-      final lower = appOrPkg.toLowerCase().trim();
-      _protectedApps.remove(appOrPkg);
-      _protectedApps.removeWhere((p) {
-        final pLower = p.toLowerCase().trim();
-        if (pLower == lower) return true;
-        for (final aliases in _knownAppAliases.values) {
-          if (aliases.contains(lower) && aliases.contains(pLower)) return true;
-        }
-        return false;
-      });
+  /// Sets whether [appOrPkg] should be treated as a protected/distraction app.
+  /// [displayName] helps match entries regardless of whether they were stored
+  /// as package names or user-facing names.
+  void setAppProtected(
+    String appOrPkg,
+    bool shouldProtect, {
+    String? displayName,
+  }) {
+    final targets = <String>{
+      appOrPkg.trim(),
+      if (displayName != null) displayName.trim(),
+    }..removeWhere((t) => t.isEmpty);
+    if (targets.isEmpty) return;
+
+    if (shouldProtect) {
+      final alreadyProtected = targets.any(isAppProtected);
+      if (!alreadyProtected) {
+        _protectedApps.add(targets.first);
+      }
     } else {
-      _protectedApps.add(appOrPkg);
+      _protectedApps.removeWhere(
+        (entry) => targets.any((t) => _isSameApp(entry, t)),
+      );
     }
+
     _prefs.setStringList(_kApps, _protectedApps.toList());
     notifyListeners();
+  }
+
+  /// Backward-compatible toggle helper.
+  void toggleApp(String appOrPkg, {String? displayName}) {
+    setAppProtected(
+      appOrPkg,
+      !isAppProtected(appOrPkg) &&
+          (displayName == null || !isAppProtected(displayName)),
+      displayName: displayName,
+    );
+  }
+
+  /// True when stored protected entry [entry] and [target] (a package name or a
+  /// display name) refer to the same app.
+  bool _isSameApp(String entry, String target) {
+    final e = entry.toLowerCase().trim();
+    final t = target.toLowerCase().trim();
+    if (e.isEmpty || t.isEmpty) return false;
+    if (e == t) return true;
+
+    for (final aliases in _knownAppAliases.values) {
+      final entryInAliases = aliases.any((a) => e == a || e.contains(a));
+      final targetInAliases = aliases.any((a) => t == a || t.contains(a));
+      if (entryInAliases && targetInAliases) return true;
+    }
+
+    // Display name stored, package name queried ("Netflix" vs
+    // "com.netflix.mediaclient") or the other way around.
+    if (e.length >= 3 && t.contains(e)) return true;
+    if (t.length >= 3 && e.contains(t)) return true;
+
+    return false;
   }
 
   bool isAppProtected(String appOrPkg) {
     if (_protectedApps.contains(appOrPkg)) return true;
     final lower = appOrPkg.toLowerCase().trim();
+    if (lower.isEmpty) return false;
     if (lower == 'com.example.refocus') return false;
 
-    for (final p in _protectedApps) {
-      final pLower = p.toLowerCase().trim();
-      if (lower == pLower) return true;
-
-      for (final aliases in _knownAppAliases.values) {
-        final hasTarget = aliases.any((a) => lower == a || lower.contains(a));
-        final hasProtected = aliases.any(
-          (a) => pLower == a || pLower.contains(a),
-        );
-        if (hasTarget && hasProtected) return true;
-      }
-
-      if (pLower.length >= 3 && lower.contains(pLower)) return true;
-    }
-    return false;
+    return _protectedApps.any((p) => _isSameApp(p, appOrPkg));
   }
+
+  bool refersToSameApp(String a, String b) => _isSameApp(a, b);
 
   // ── Settings (FR-02, FR-03, FR-10) ────────────────────────────────────────
 
@@ -283,17 +313,7 @@ class ProtectionNotifier extends ChangeNotifier {
   DateTime? _lastProtectedAppSeenAt;
   DateTime? _lastBlockerShownAt;
 
-  String _displayNameFor(String appOrPkg) {
-    final lower = appOrPkg.toLowerCase().trim();
-    for (final entry in _knownAppAliases.entries) {
-      if (entry.key == lower || entry.value.contains(lower)) {
-        return entry.key.toUpperCase();
-      }
-    }
-    return appOrPkg.isNotEmpty ? appOrPkg : 'aplikasi ini';
-  }
-
-  void _triggerOverlayBlocker(String appName, {bool? isDailyLock}) {
+  void _triggerOverlayBlocker({bool? isDailyLock}) {
     final now = DateTime.now();
     if (_lastBlockerShownAt != null &&
         now.difference(_lastBlockerShownAt!).inSeconds < 4) {
@@ -303,20 +323,10 @@ class ProtectionNotifier extends ChangeNotifier {
 
     final isLock =
         isDailyLock ?? (_snap.status == ProtectionStatus.dailyLocked);
-    final title = isLock ? 'Batas Harian Tercapai' : 'Waktunya Istirahat';
-    final displayName = _displayNameFor(appName);
-    final cooldownRem = _snap.cooldownRemainingSeconds;
-    final message = isLock
-        ? 'Jatah sesi harian Anda untuk $displayName sudah habis. Kembali lagi besok.'
-        : (_snap.status == ProtectionStatus.cooldown && cooldownRem > 0)
-        ? 'Aplikasi $displayName sedang dalam masa jeda (cooldown). Waktu istirahat tersisa: ${(cooldownRem ~/ 60).toString().padLeft(2, '0')}:${(cooldownRem % 60).toString().padLeft(2, '0')}.'
-        : 'Waktu buka $displayName sudah habis. Tarik napas sejenak.';
 
-    PlatformService.showOverlayBlocker(
-      title: title,
-      message: message,
-      seconds: 5,
-    );
+    // Native Android owns blocker copy because it can run after Flutter's UI
+    // process is removed. It reads the persisted active locale directly.
+    PlatformService.showOverlayBlocker(isDailyLock: isLock, seconds: 5);
   }
 
   // ── Sync with Native Storage ──────────────────────────────────────────────
@@ -399,7 +409,7 @@ class ProtectionNotifier extends ChangeNotifier {
       }
 
       final savedElapsed = _prefs.getInt(_kElapsed) ?? 0;
-      final enabled = _prefs.getBool(_kEnabled) ?? true;
+      final enabled = _prefs.getBool(_kEnabled) ?? false;
       final totalDistraction = _prefs.getInt(_kTotalDistraction) ?? 0;
       final resisted = _prefs.getInt(_kResisted) ?? 0;
 
@@ -424,78 +434,11 @@ class ProtectionNotifier extends ChangeNotifier {
 
   void _startForegroundWatcher() {
     _watcher?.cancel();
-    // Poll foreground app every 1 second to update UI state and block apps during cooldown/dailyLocked.
+    // Android owns detection, counting, notifications, and blocking. Flutter
+    // only mirrors its persisted state, so reopening the UI cannot pause or
+    // overwrite a session that is running after its task was removed.
     _watcher = Timer.periodic(const Duration(seconds: 1), (_) async {
-      if (!_snap.protectionEnabled) return;
-      await reloadFromStorage();
-
-      final foregroundApp = await PlatformService.getForegroundApp();
-      final isTransientForeground =
-          foregroundApp == null ||
-          foregroundApp.isEmpty ||
-          foregroundApp.startsWith('com.android.launcher') ||
-          foregroundApp.startsWith('com.google.android.apps.nexuslauncher') ||
-          foregroundApp.startsWith('com.miui.home') ||
-          foregroundApp.startsWith('com.sec.android.app.launcher') ||
-          foregroundApp.startsWith('com.huawei.android.launcher') ||
-          foregroundApp.startsWith('com.oppo.launcher') ||
-          foregroundApp.startsWith('com.coloros.launcher') ||
-          foregroundApp.startsWith('com.vivo.launcher') ||
-          foregroundApp.startsWith('com.android.systemui');
-
-      if (_snap.status == ProtectionStatus.distracting &&
-          _currentForegroundApp.isNotEmpty &&
-          isAppProtected(_currentForegroundApp) &&
-          _lastProtectedAppSeenAt != null) {
-        final ageSeconds = DateTime.now()
-            .difference(_lastProtectedAppSeenAt!)
-            .inSeconds;
-        final stillRecent = ageSeconds < 5;
-        final staleNonProtectedRead =
-            foregroundApp != null &&
-            foregroundApp.isNotEmpty &&
-            !isTransientForeground &&
-            !isAppProtected(foregroundApp) &&
-            stillRecent;
-
-        if (staleNonProtectedRead) {
-          return;
-        }
-      }
-
-      if (_snap.status == ProtectionStatus.dailyLocked ||
-          _snap.status == ProtectionStatus.cooldown) {
-        if (_currentForegroundApp.isNotEmpty) {
-          _triggerOverlayBlocker(
-            _currentForegroundApp,
-            isDailyLock: _snap.status == ProtectionStatus.dailyLocked,
-          );
-        }
-        if (foregroundApp != null &&
-            foregroundApp.isNotEmpty &&
-            isAppProtected(foregroundApp)) {
-          return;
-        }
-        if (isTransientForeground) return;
-      }
-
-      if (isTransientForeground) return;
-
-      if (foregroundApp == null || foregroundApp.isEmpty) return;
-
-      if (isAppProtected(foregroundApp)) {
-        if (_snap.status == ProtectionStatus.dailyLocked ||
-            _snap.sessionsToday >= _settings.dailySessionLimit ||
-            _snap.status == ProtectionStatus.cooldown) {
-          _triggerOverlayBlocker(foregroundApp);
-        } else if (_snap.status != ProtectionStatus.distracting) {
-          onAppForegrounded(foregroundApp);
-        }
-      } else {
-        if (_snap.status == ProtectionStatus.distracting) {
-          onAppBackgrounded();
-        }
-      }
+      if (_snap.protectionEnabled) await reloadFromStorage();
     });
   }
 
@@ -528,7 +471,7 @@ class ProtectionNotifier extends ChangeNotifier {
         _saveSnap();
         notifyListeners();
       }
-      _triggerOverlayBlocker(appName);
+      _triggerOverlayBlocker();
       return;
     }
 
@@ -543,7 +486,6 @@ class ProtectionNotifier extends ChangeNotifier {
         status: ProtectionStatus.distracting,
         elapsedSeconds: currentElapsed,
       );
-      _startDistractionTicker();
       _saveSnap();
       notifyListeners();
     } else {
@@ -572,67 +514,13 @@ class ProtectionNotifier extends ChangeNotifier {
       }
 
       _stopTicker();
+      _currentForegroundApp = '';
+      _lastProtectedAppSeenAt = null;
       _snap = _snap.copyWith(status: ProtectionStatus.idle);
       // Keeps elapsedSeconds paused (not reset to 0)
       _saveSnap();
       notifyListeners();
     }
-  }
-
-  void _startDistractionTicker() {
-    _ticker?.cancel();
-    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
-      final nextElapsed = _snap.elapsedSeconds + 1;
-      final nextTotal = _snap.totalDistractionSecondsToday + 1;
-      if (nextElapsed >= _settings.triggerSeconds) {
-        _stopTicker();
-        final untilMs =
-            DateTime.now().millisecondsSinceEpoch +
-            (_settings.cooldownSeconds * 1000);
-        _prefs.setInt('cooldown_until_epoch_ms', untilMs);
-        _snap = _snap.copyWith(
-          status: ProtectionStatus.cooldown,
-          elapsedSeconds: 0,
-          cooldownRemainingSeconds: _settings.cooldownSeconds,
-          totalDistractionSecondsToday: nextTotal,
-        );
-        _startCooldownTicker();
-        _triggerOverlayBlocker(_currentForegroundApp, isDailyLock: false);
-      } else {
-        _snap = _snap.copyWith(
-          elapsedSeconds: nextElapsed,
-          totalDistractionSecondsToday: nextTotal,
-        );
-      }
-      _saveSnap();
-      notifyListeners();
-    });
-  }
-
-  void _startCooldownTicker() {
-    _ticker?.cancel();
-    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
-      final remaining = _snap.cooldownRemainingSeconds - 1;
-      if (remaining <= 0) {
-        _stopTicker();
-        final nextSessions = (_snap.sessionsToday + 1).clamp(
-          0,
-          _settings.dailySessionLimit,
-        );
-        final isMax = nextSessions >= _settings.dailySessionLimit;
-        _snap = _snap.copyWith(
-          status: isMax ? ProtectionStatus.dailyLocked : ProtectionStatus.idle,
-          sessionsToday: nextSessions,
-          cooldownRemainingSeconds: 0,
-          elapsedSeconds: 0,
-          resistedToday: _snap.resistedToday + 1,
-        );
-      } else {
-        _snap = _snap.copyWith(cooldownRemainingSeconds: remaining);
-      }
-      _saveSnap();
-      notifyListeners();
-    });
   }
 
   void _stopTicker() {
@@ -651,13 +539,39 @@ class ProtectionNotifier extends ChangeNotifier {
   /// Returns up to 7 days of stats, newest last.
   List<Map<String, dynamic>> getWeeklyLog() {
     final raw = _prefs.getString(_kWeeklyLog);
-    if (raw == null || raw.isEmpty) return [];
-    try {
-      final list = jsonDecode(raw) as List;
-      return list.cast<Map<String, dynamic>>();
-    } catch (_) {
-      return [];
+    List<Map<String, dynamic>> log;
+    if (raw == null || raw.isEmpty) {
+      log = [];
+    } else {
+      try {
+        final list = jsonDecode(raw) as List;
+        log = list.cast<Map<String, dynamic>>();
+      } catch (_) {
+        log = [];
+      }
     }
+
+    // Keep today's stats visible in the weekly chart without waiting for a
+    // rollover/background flush.
+    final hasTodayData =
+        _snap.totalDistractionSecondsToday > 0 ||
+        _snap.sessionsToday > 0 ||
+        _snap.resistedToday > 0;
+    if (hasTodayData) {
+      final today = _todayKey();
+      log.removeWhere((e) => e['date'] == today);
+      log.add({
+        'date': today,
+        'distractionSeconds': _snap.totalDistractionSecondsToday,
+        'sessions': _snap.sessionsToday,
+        'resisted': _snap.resistedToday,
+      });
+      if (log.length > 7) {
+        log = log.sublist(log.length - 7);
+      }
+    }
+
+    return log;
   }
 
   void _appendToWeeklyLog({
@@ -691,6 +605,24 @@ class ProtectionNotifier extends ChangeNotifier {
     );
   }
 
+  Future<void> reloadAllFromStorage() async {
+    _stopTicker();
+    _watcher?.cancel();
+    _watcher = null;
+    _currentForegroundApp = '';
+    _lastProtectedAppSeenAt = null;
+
+    await _load();
+
+    if (_snap.protectionEnabled) {
+      _startForegroundWatcher();
+      PlatformService.startForegroundService();
+    } else {
+      PlatformService.stopForegroundService();
+    }
+    notifyListeners();
+  }
+
   void debugAdvanceState() {
     final next = ProtectionStatus
         .values[(_snap.status.index + 1) % ProtectionStatus.values.length];
@@ -707,12 +639,10 @@ class ProtectionNotifier extends ChangeNotifier {
     );
     if (next == ProtectionStatus.distracting) {
       _currentForegroundApp = 'TikTok';
-      _startDistractionTicker();
     } else if (next == ProtectionStatus.cooldown) {
-      _startCooldownTicker();
-      _triggerOverlayBlocker('TikTok', isDailyLock: false);
+      _triggerOverlayBlocker(isDailyLock: false);
     } else if (next == ProtectionStatus.dailyLocked) {
-      _triggerOverlayBlocker('TikTok', isDailyLock: true);
+      _triggerOverlayBlocker(isDailyLock: true);
     }
     _saveSnap();
     notifyListeners();

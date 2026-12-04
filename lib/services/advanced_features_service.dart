@@ -78,6 +78,36 @@ class AdvancedFeaturesService extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> reloadFromStorage() async {
+    final prefs = await SharedPreferences.getInstance();
+
+    final savedSites = prefs.getStringList(_keyBlockedWebsites);
+    _blockedWebsites =
+        savedSites ??
+        [
+          'tiktok.com',
+          'instagram.com',
+          'facebook.com',
+          'x.com',
+          'reddit.com',
+        ];
+
+    final savedCategories = prefs.getString(_keyCategoryRules);
+    _categoryRules = {
+      'Social': 15 * 60,
+      'Entertainment': 30 * 60,
+      'Games': 20 * 60,
+    };
+    if (savedCategories != null) {
+      try {
+        final decoded = jsonDecode(savedCategories) as Map<String, dynamic>;
+        _categoryRules = decoded.map((k, v) => MapEntry(k, v as int));
+      } catch (_) {}
+    }
+
+    notifyListeners();
+  }
+
   /// Widgets bridge: writes current state to SharedPreferences for Android Glance / AppWidget
   Future<void> updateWidgetState({
     required String status,

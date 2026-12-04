@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../domain/focus_notifier.dart';
 import '../domain/protection_notifier.dart';
+import '../services/translation_service.dart';
 import '../theme.dart';
 
 /// Stats screen — Phase 3: full local statistics.
@@ -14,6 +15,7 @@ class StatsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final notifier = context.watch<ProtectionNotifier>();
     final focus = context.watch<FocusNotifier>();
+    final tr = context.watch<TranslationService>();
     final snap = notifier.snap;
     final settings = notifier.settings;
     final weeklyLog = notifier.getWeeklyLog();
@@ -28,7 +30,7 @@ class StatsScreen extends StatelessWidget {
         backgroundColor: AppColors.background,
         elevation: 0,
         title: Text(
-          'Statistics',
+          tr.t('statistics_title'),
           style: TextStyle(
             color: AppColors.textPrimary,
             fontWeight: FontWeight.w600,
@@ -40,7 +42,7 @@ class StatsScreen extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
         children: [
           // ── Today ──────────────────────────────────────────────────────────
-          _SectionLabel(text: 'Today'),
+          _SectionLabel(text: tr.t('today')),
           const SizedBox(height: 12),
           Row(
             children: [
@@ -48,8 +50,8 @@ class StatsScreen extends StatelessWidget {
                 child: _BigStat(
                   icon: Icons.timer_outlined,
                   color: AppColors.accentDistracting,
-                  label: 'Distraction',
-                  value: _fmtDuration(snap.totalDistractionSecondsToday),
+                  label: tr.t('distraction'),
+                  value: _fmtDuration(context, snap.totalDistractionSecondsToday),
                 ),
               ),
               const SizedBox(width: 12),
@@ -57,7 +59,7 @@ class StatsScreen extends StatelessWidget {
                 child: _BigStat(
                   icon: Icons.repeat_outlined,
                   color: AppColors.accentIdle,
-                  label: 'Sessions',
+                  label: tr.t('sessions'),
                   value: '${snap.sessionsToday}',
                 ),
               ),
@@ -70,7 +72,7 @@ class StatsScreen extends StatelessWidget {
                 child: _BigStat(
                   icon: Icons.hourglass_bottom_outlined,
                   color: AppColors.textSecondary,
-                  label: 'Remaining',
+                  label: tr.t('remaining'),
                   value: '$remaining',
                 ),
               ),
@@ -79,7 +81,7 @@ class StatsScreen extends StatelessWidget {
                 child: _BigStat(
                   icon: Icons.self_improvement_outlined,
                   color: AppColors.accentCooldown,
-                  label: 'Resisted',
+                  label: tr.t('resisted'),
                   value: '${snap.resistedToday}',
                 ),
               ),
@@ -92,7 +94,7 @@ class StatsScreen extends StatelessWidget {
                 child: _BigStat(
                   icon: Icons.timer_outlined,
                   color: AppColors.accentCooldown,
-                  label: 'Focus done',
+                  label: tr.t('focus_done'),
                   value: '${focus.completedToday}',
                 ),
               ),
@@ -101,7 +103,7 @@ class StatsScreen extends StatelessWidget {
                 child: _BigStat(
                   icon: Icons.pending_actions_outlined,
                   color: AppColors.textSecondary,
-                  label: 'Focus preset',
+                  label: tr.t('focus_preset'),
                   value: '${focus.durationMinutes}m',
                 ),
               ),
@@ -111,7 +113,7 @@ class StatsScreen extends StatelessWidget {
           const SizedBox(height: 32),
 
           // ── Weekly chart ───────────────────────────────────────────────────
-          _SectionLabel(text: 'This week — distraction time'),
+          _SectionLabel(text: tr.t('this_week_distraction_time')),
           const SizedBox(height: 16),
           weeklyLog.isEmpty ? _EmptyChart() : _WeeklyBarChart(log: weeklyLog),
 
@@ -119,7 +121,7 @@ class StatsScreen extends StatelessWidget {
 
           // ── Weekly summary table ───────────────────────────────────────────
           if (weeklyLog.isNotEmpty) ...[
-            _SectionLabel(text: 'Daily breakdown'),
+            _SectionLabel(text: tr.t('daily_breakdown')),
             const SizedBox(height: 12),
             ...weeklyLog.reversed.map((day) => _DayRow(day: day)),
           ],
@@ -128,13 +130,8 @@ class StatsScreen extends StatelessWidget {
     );
   }
 
-  static String _fmtDuration(int s) {
-    if (s == 0) return '0m';
-    if (s < 60) return '${s}s';
-    final h = s ~/ 3600;
-    final m = (s % 3600) ~/ 60;
-    if (h > 0) return '${h}h ${m}m';
-    return '${m}m';
+  static String _fmtDuration(BuildContext context, int s) {
+    return context.read<TranslationService>().formatDurationCompact(s);
   }
 }
 
@@ -230,7 +227,7 @@ class _WeeklyBarChart extends StatelessWidget {
               children: log.map((day) {
                 final secs = (day['distractionSeconds'] as int? ?? 0);
                 final fraction = maxSeconds > 0 ? secs / maxSeconds : 0.0;
-                final label = _shortDate(day['date'] as String? ?? '');
+                final label = _shortDate(context, day['date'] as String? ?? '');
                 return Expanded(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -239,7 +236,7 @@ class _WeeklyBarChart extends StatelessWidget {
                       children: [
                         if (secs > 0)
                           Text(
-                            _fmt(secs),
+                            _fmt(context, secs),
                             style: TextStyle(
                               color: AppColors.textSecondary,
                               fontSize: 9,
@@ -276,26 +273,23 @@ class _WeeklyBarChart extends StatelessWidget {
     );
   }
 
-  String _shortDate(String iso) {
-    // iso = YYYY-MM-DD
+  String _shortDate(BuildContext context, String iso) {
     final parts = iso.split('-');
     if (parts.length < 3) return iso;
-    const days = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
     try {
       final dt = DateTime(
         int.parse(parts[0]),
         int.parse(parts[1]),
         int.parse(parts[2]),
       );
-      return days[dt.weekday];
+      return context.read<TranslationService>().weekdayShort(dt.weekday);
     } catch (_) {
-      return parts[2]; // just day number
+      return parts[2];
     }
   }
 
-  String _fmt(int s) {
-    if (s < 60) return '${s}s';
-    return '${s ~/ 60}m';
+  String _fmt(BuildContext context, int s) {
+    return context.read<TranslationService>().formatDurationCompact(s);
   }
 }
 
@@ -312,7 +306,7 @@ class _EmptyChart extends StatelessWidget {
       ),
       child: Center(
         child: Text(
-          'Data will appear after your first distraction session.',
+          context.watch<TranslationService>().t('empty_chart_message'),
           style: TextStyle(
             color: AppColors.textSecondary.withAlpha(150),
             fontSize: 12,
@@ -349,16 +343,19 @@ class _DayRow extends StatelessWidget {
           Expanded(
             flex: 2,
             child: Text(
-              _fmtDate(date),
+              _fmtDate(context, date),
               style: TextStyle(color: AppColors.textPrimary, fontSize: 14),
             ),
           ),
-          _MiniStat(label: _fmtDuration(secs), icon: Icons.timer_outlined),
-          const SizedBox(width: 12),
-          _MiniStat(label: '$sessions sessions', icon: Icons.repeat_outlined),
+          _MiniStat(label: _fmtDuration(context, secs), icon: Icons.timer_outlined),
           const SizedBox(width: 12),
           _MiniStat(
-            label: '$resisted resisted',
+            label: '$sessions ${context.watch<TranslationService>().sessionWord(sessions)}',
+            icon: Icons.repeat_outlined,
+          ),
+          const SizedBox(width: 12),
+          _MiniStat(
+            label: context.watch<TranslationService>().t('resisted_count', {'count': resisted}),
             icon: Icons.self_improvement_outlined,
           ),
         ],
@@ -366,35 +363,15 @@ class _DayRow extends StatelessWidget {
     );
   }
 
-  String _fmtDate(String iso) {
+  String _fmtDate(BuildContext context, String iso) {
     final parts = iso.split('-');
     if (parts.length < 3) return iso;
-    const months = [
-      '',
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
     final m = int.tryParse(parts[1]) ?? 0;
-    return '${months[m]} ${parts[2]}';
+    return '${context.read<TranslationService>().monthShort(m)} ${parts[2]}';
   }
 
-  String _fmtDuration(int s) {
-    if (s == 0) return '0m';
-    if (s < 60) return '${s}s';
-    final h = s ~/ 3600;
-    final m = (s % 3600) ~/ 60;
-    if (h > 0) return '${h}h ${m}m';
-    return '${m}m';
+  String _fmtDuration(BuildContext context, int s) {
+    return context.read<TranslationService>().formatDurationCompact(s);
   }
 }
 

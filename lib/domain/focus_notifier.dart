@@ -109,6 +109,18 @@ class FocusNotifier extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> reloadFromStorage() async {
+    _timer?.cancel();
+    _timer = null;
+    await _prefs.reload();
+    _rolloverIfNewDay();
+    _durationMinutes = _prefs.getInt(_kDuration) ?? 25;
+    _completedToday = _prefs.getInt(_kCompleted) ?? 0;
+    _status = FocusStatus.idle;
+    _remainingSeconds = _durationMinutes * 60;
+    notifyListeners();
+  }
+
   @override
   void dispose() {
     _timer?.cancel();

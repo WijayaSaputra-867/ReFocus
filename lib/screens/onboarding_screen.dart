@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../domain/protection_notifier.dart';
 import '../services/platform_service.dart';
+import '../services/translation_service.dart';
 import '../theme.dart';
 
 /// Onboarding screen: 3-step product intro, privacy statement, and permission setup.
@@ -17,39 +18,37 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   final PageController _controller = PageController();
   int _currentPage = 0;
 
-  static const _steps = [
-    _OnboardingStep(
-      icon: Icons.filter_center_focus_rounded,
-      showLogo: true,
-      badge: 'CONCEPT',
-      title: 'Take back your attention.',
-      subtitle:
-          'Switching between TikTok, Instagram, and games bypasses per-app timers. Refocus counts your distraction globally as one continuous session.',
-      highlight:
-          'Continuous distraction timer · Controlled friction · You set the rules',
-    ),
-    _OnboardingStep(
-      icon: Icons.shield_outlined,
-      badge: 'PRIVACY FIRST',
-      title: 'Your data stays on your device.',
-      subtitle:
-          'Refocus requires no account, uses no cloud servers, has no analytics, and contains no ads. 100% local-first and open-source.',
-      highlight: 'Zero telemetry · Offline by design · Fully auditable code',
-    ),
-    _OnboardingStep(
-      icon: Icons.lock_clock_outlined,
-      badge: 'TRANSPARENT PERMISSIONS',
-      title: 'Permissions explained plainly.',
-      subtitle:
-          'Tap "Grant Permissions" to set up Usage Access, Overlay, and Battery Optimization — all required for Refocus to work properly.',
-      highlight:
-          'Reads: foreground package name only.\nNever reads: messages, passwords, or screen contents.',
-      showPermissionButton: true,
-    ),
-  ];
+  List<_OnboardingStep> _steps(TranslationService tr) {
+    return [
+      _OnboardingStep(
+        icon: Icons.filter_center_focus_rounded,
+        showLogo: true,
+        badge: tr.t('onboarding_badge_concept'),
+        title: tr.t('onboarding_title_concept'),
+        subtitle: tr.t('onboarding_subtitle_concept'),
+        highlight: tr.t('onboarding_highlight_concept'),
+      ),
+      _OnboardingStep(
+        icon: Icons.shield_outlined,
+        badge: tr.t('onboarding_badge_privacy'),
+        title: tr.t('onboarding_title_privacy'),
+        subtitle: tr.t('onboarding_subtitle_privacy'),
+        highlight: tr.t('onboarding_highlight_privacy'),
+      ),
+      _OnboardingStep(
+        icon: Icons.lock_clock_outlined,
+        badge: tr.t('onboarding_badge_permissions'),
+        title: tr.t('onboarding_title_permissions'),
+        subtitle: tr.t('onboarding_subtitle_permissions'),
+        highlight: tr.t('onboarding_highlight_permissions'),
+        showPermissionButton: true,
+      ),
+    ];
+  }
 
   Future<void> _next() async {
-    if (_currentPage < _steps.length - 1) {
+    final stepsLength = _steps(context.read<TranslationService>()).length;
+    if (_currentPage < stepsLength - 1) {
       _controller.nextPage(
         duration: const Duration(milliseconds: 280),
         curve: Curves.easeInOut,
@@ -77,7 +76,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isLast = _currentPage == _steps.length - 1;
+    final tr = context.watch<TranslationService>();
+    final steps = _steps(tr);
+    final isLast = _currentPage == steps.length - 1;
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -96,7 +97,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   onPressed: () =>
                       context.read<ProtectionNotifier>().completeOnboarding(),
                   child: Text(
-                    isLast ? '' : 'Skip',
+                    isLast ? '' : tr.t('skip'),
                     style: TextStyle(
                       color: AppColors.textSecondary,
                       fontSize: 13,
@@ -110,10 +111,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             Expanded(
               child: PageView.builder(
                 controller: _controller,
-                itemCount: _steps.length,
+                itemCount: steps.length,
                 onPageChanged: (idx) => setState(() => _currentPage = idx),
                 itemBuilder: (context, idx) {
-                  final step = _steps[idx];
+                  final step = steps[idx];
                   return Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 32),
                     child: Column(
@@ -218,7 +219,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                               ),
                             ),
                             icon: const Icon(Icons.security, size: 18),
-                            label: const Text('Grant Permissions'),
+                            label: Text(tr.t('grant_permissions')),
                             onPressed: _next,
                           ),
                         ],
@@ -237,7 +238,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   // Page indicator dots
                   Row(
                     children: List.generate(
-                      _steps.length,
+                      steps.length,
                       (i) => AnimatedContainer(
                         duration: const Duration(milliseconds: 200),
                         margin: const EdgeInsets.only(right: 6),
@@ -268,7 +269,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     ),
                     onPressed: _next,
                     child: Text(
-                      isLast ? 'Get Started' : 'Next',
+                      isLast ? tr.t('get_started') : tr.t('next'),
                       style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
                   ),

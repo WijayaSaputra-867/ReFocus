@@ -53,6 +53,25 @@ void main() {
       expect(prefs.getStringList('protected_apps'), ['TikTok', 'Instagram']);
     });
 
+    test('restore clears stale keys that are not present in the backup', () async {
+      SharedPreferences.setMockInitialValues({
+        'trigger_seconds': 300,
+      });
+
+      const pass = 'super-secret-passphrase';
+      final backupStr = await BackupService.createEncryptedBackup(pass);
+
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList('refocus_blocked_websites', ['stale.test']);
+      await prefs.setInt('daily_session_limit', 9);
+
+      final okRestore = await BackupService.restoreFromBackup(backupStr, pass);
+      expect(okRestore, isTrue);
+      expect(prefs.getInt('trigger_seconds'), 300);
+      expect(prefs.containsKey('refocus_blocked_websites'), isFalse);
+      expect(prefs.getInt('daily_session_limit'), isNull);
+    });
+
     test('creates sync token for cross-device focus', () {
       final token = BackupService.createSyncToken(
         focusSecondsRemaining: 1500,

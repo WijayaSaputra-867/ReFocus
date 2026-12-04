@@ -32,12 +32,10 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import io.flutter.embedding.android.FlutterActivity
-import io.flutter.embedding.android.RenderMode
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
-    override fun getRenderMode(): RenderMode = RenderMode.texture
 
     private val channelName = "com.example.refocus/platform"
 
@@ -80,8 +78,12 @@ class MainActivity : FlutterActivity() {
                     result.success(true)
                 }
                 "showOverlayBlocker" -> {
-                    val title = call.argument<String>("title") ?: "Waktunya Istirahat"
-                    val message = call.argument<String>("message") ?: "Aplikasi ini diblokir sementara."
+                    val prefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+                    val isDailyLock = call.argument<Boolean>("isDailyLock") ?: false
+                    val title = call.argument<String>("title")?.takeIf { it.isNotBlank() }
+                        ?: RefocusI18n.blockerTitle(prefs, isDailyLock)
+                    val message = call.argument<String>("message")?.takeIf { it.isNotBlank() }
+                        ?: RefocusI18n.blockerMessage(prefs, isDailyLock)
                     val seconds = call.argument<Int>("seconds") ?: 5
                     val shown = showOverlayBlocker(title, message, seconds)
                     result.success(shown)
@@ -236,13 +238,14 @@ class MainActivity : FlutterActivity() {
         val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         val channelId = "refocus_alert_channel"
 
+        val prefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 channelId,
-                "Refocus Peringatan & Blokir",
+                RefocusI18n.alertChannelName(prefs),
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Notifikasi muncul saat batas waktu habis atau aplikasi diblokir"
+                description = RefocusI18n.alertChannelDescription(prefs)
                 enableVibration(true)
                 setShowBadge(true)
             }
@@ -360,8 +363,10 @@ class MainActivity : FlutterActivity() {
                 setPadding(0, (14 * density).toInt(), 0, (20 * density).toInt())
             }
 
+            val prefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+
             val countView = TextView(themedContext).apply {
-                text = "Menutup dalam $durationSeconds detik..."
+                text = RefocusI18n.blockerCountdown(prefs, durationSeconds)
                 setTextColor(Color.parseColor("#58A6FF"))
                 textSize = 15f
                 gravity = Gravity.CENTER
@@ -375,7 +380,7 @@ class MainActivity : FlutterActivity() {
             }
 
             val exitBtn = Button(themedContext).apply {
-                text = "Keluar Sekarang"
+                text = RefocusI18n.exitNow(prefs)
                 setTextColor(Color.parseColor("#F0F6FC"))
                 background = btnBg
                 isAllCaps = false
@@ -401,7 +406,7 @@ class MainActivity : FlutterActivity() {
                     override fun run() {
                         remaining--
                         if (remaining > 0) {
-                            countView.text = "Menutup dalam $remaining detik..."
+                            countView.text = RefocusI18n.blockerCountdown(prefs, remaining)
                             overlayHandler?.postDelayed(this, 1000)
                         } else {
                             dismissOverlay(wm)
@@ -470,6 +475,9 @@ class MainActivity : FlutterActivity() {
             packageName,                          // com.example.refocus
             "com.android.launcher",
             "com.google.android.launcher",
+            "com.google.android.apps.nexuslauncher",
+            "com.android.launcher3",
+            "com.teslacoilsw.launcher",
             "com.miui.home",
             "com.sec.android.app.launcher",
             "com.huawei.android.launcher",

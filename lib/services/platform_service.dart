@@ -120,16 +120,22 @@ class PlatformService {
   }
 
   static Future<bool> showOverlayBlocker({
-    required String title,
-    required String message,
+    String? title,
+    String? message,
+    bool isDailyLock = false,
     int seconds = 5,
   }) async {
     try {
-      final res = await _channel.invokeMethod<bool>('showOverlayBlocker', {
-        'title': title,
-        'message': message,
+      final arguments = <String, dynamic>{
+        'isDailyLock': isDailyLock,
         'seconds': seconds,
-      });
+      };
+      if (title != null) arguments['title'] = title;
+      if (message != null) arguments['message'] = message;
+      final res = await _channel.invokeMethod<bool>(
+        'showOverlayBlocker',
+        arguments,
+      );
       return res ?? false;
     } catch (_) {
       return false;

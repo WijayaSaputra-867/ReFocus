@@ -46,34 +46,23 @@ class RefocusAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private val wm by lazy { getSystemService(Context.WINDOW_SERVICE) as WindowManager }
 
-    private val heartbeatRunnable = object : Runnable {
-        override fun run() {
-            try {
-                val prefs = applicationContext.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-                val enabled = prefs.getBoolean("flutter.protection_enabled", false)
-                if (enabled && RefocusForegroundService.instance == null) {
-                    RefocusForegroundService.startService(this@RefocusAccessibilityService)
-                    RefocusForegroundService.scheduleRestart(this@RefocusAccessibilityService)
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "heartbeat error: ${e.message}")
-            }
-            handler.postDelayed(this, 1000)
-        }
-    }
-
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
         Log.d(TAG, "RefocusAccessibilityService connected")
-        handler.removeCallbacks(heartbeatRunnable)
-        handler.post(heartbeatRunnable)
+        val prefs = applicationContext.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("flutter.protection_enabled", false)) {
+            RefocusForegroundService.startService(this)
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
-        if (IGNORED_TRANSIENT_PACKAGES.any { pkg.startsWith(it) }) return
+        if (IGNORED_TRANSIENT_PACKAGES.any { pkg.startsWith(it) }) {
+            currentForegroundPackage = null
+            return
+        }
 
         currentForegroundPackage = pkg
 
@@ -136,6 +125,7 @@ class RefocusAccessibilityService : AccessibilityService() {
         val now = System.currentTimeMillis()
         if (now - lastBlockerShownAt < 6_000L) return
         lastBlockerShownAt = now
+        val prefs = applicationContext.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
 
         handler.post {
             if (activeOverlayView != null) return@post
@@ -173,14 +163,13 @@ class RefocusAccessibilityService : AccessibilityService() {
                 setPadding((28 * density).toInt(), (32 * density).toInt(), (28 * density).toInt(), (32 * density).toInt())
             }
 
-            val title = if (isDailyLock) "Batas Harian Tercapai" else "Waktunya Istirahat"
-            val message = if (isDailyLock) {
-                "Jatah sesi harian Anda sudah habis. Kembali lagi besok."
-            } else {
-                val mm = String.format("%02d", cooldownRemaining / 60)
-                val ss = String.format("%02d", cooldownRemaining % 60)
-                "Aplikasi sedang dalam masa jeda (cooldown). Waktu istirahat tersisa: $mm:$ss."
-            }
+            val formattedRemaining = String.format("%02d:%02d", cooldownRemaining / 60, cooldownRemaining % 60)
+            val title = RefocusI18n.blockerTitle(prefs, isDailyLock)
+            val message = RefocusI18n.blockerMessage(
+                prefs,
+                isDailyLock,
+                if (isDailyLock) null else formattedRemaining,
+            )
 
             val titleView = TextView(ctx).apply {
                 text = title
@@ -197,7 +186,7 @@ class RefocusAccessibilityService : AccessibilityService() {
                 setPadding(0, (14 * density).toInt(), 0, (20 * density).toInt())
             }
             val countView = TextView(ctx).apply {
-                text = "Menutup dalam 5 detik..."
+                text = RefocusI18n.blockerCountdown(prefs, 5)
                 setTextColor(Color.parseColor("#58A6FF"))
                 textSize = 15f
                 gravity = Gravity.CENTER
@@ -205,7 +194,7 @@ class RefocusAccessibilityService : AccessibilityService() {
                 setPadding(0, 0, 0, (24 * density).toInt())
             }
             val exitBtn = Button(ctx).apply {
-                text = "Keluar Sekarang"
+                text = RefocusI18n.exitNow(prefs)
                 setTextColor(Color.parseColor("#F0F6FC"))
                 background = GradientDrawable().apply {
                     setColor(Color.parseColor("#2A2E3A"))
@@ -233,7 +222,7 @@ class RefocusAccessibilityService : AccessibilityService() {
                     override fun run() {
                         remaining--
                         if (remaining > 0) {
-                            countView.text = "Menutup dalam $remaining detik..."
+                            countView.text = RefocusI18n.blockerCountdown(prefs, remaining)
                             handler.postDelayed(this, 1000)
                         } else {
                             dismissOverlay()
@@ -270,7 +259,6 @@ class RefocusAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         super.onDestroy()
-        handler.removeCallbacks(heartbeatRunnable)
         dismissOverlay()
         if (instance == this) instance = null
         currentForegroundPackage = null

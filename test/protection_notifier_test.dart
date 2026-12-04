@@ -43,6 +43,98 @@ void main() {
     expect(notifier.isAppProtected('Netflix'), isFalse);
   });
 
+  test('setAppProtected can explicitly return an app to normal state', () async {
+    final notifier = await ProtectionNotifier.create();
+
+    notifier.setAppProtected(
+      'com.zhiliaoapp.musically',
+      false,
+      displayName: 'TikTok',
+    );
+
+    expect(notifier.isAppProtected('TikTok'), isFalse);
+    expect(notifier.isAppProtected('com.zhiliaoapp.musically'), isFalse);
+
+    notifier.setAppProtected(
+      'com.zhiliaoapp.musically',
+      true,
+      displayName: 'TikTok',
+    );
+
+    expect(notifier.isAppProtected('TikTok'), isTrue);
+    expect(notifier.isAppProtected('com.zhiliaoapp.musically'), isTrue);
+  });
+
+  group('un-protecting apps (FR-01 regression)', () {
+    test('app stored by display name can be unprotected by package name', () async {
+      final notifier = await ProtectionNotifier.create();
+      expect(notifier.isAppProtected('TikTok'), isTrue);
+
+      // The Apps screen toggles installed apps by package name.
+      notifier.toggleApp('com.zhiliaoapp.musically');
+
+      expect(notifier.isAppProtected('TikTok'), isFalse);
+      expect(notifier.isAppProtected('com.zhiliaoapp.musically'), isFalse);
+
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getStringList('protected_apps'), isNot(contains('TikTok')));
+    });
+
+    test('manually added display name is removed by package name', () async {
+      final notifier = await ProtectionNotifier.create();
+      notifier.toggleApp('Netflix');
+      expect(notifier.isAppProtected('com.netflix.mediaclient'), isTrue);
+
+      notifier.toggleApp('com.netflix.mediaclient', displayName: 'Netflix');
+
+      expect(notifier.isAppProtected('Netflix'), isFalse);
+      expect(notifier.isAppProtected('com.netflix.mediaclient'), isFalse);
+    });
+
+    test('every default app can be turned back into a normal app', () async {
+      final notifier = await ProtectionNotifier.create();
+      for (final name in ['TikTok', 'Instagram', 'YouTube', 'Mobile Legends']) {
+        expect(notifier.isAppProtected(name), isTrue);
+        notifier.toggleApp(name);
+        expect(notifier.isAppProtected(name), isFalse);
+      }
+      expect(notifier.protectedApps, isEmpty);
+    });
+
+    test('an empty protected list survives an app restart', () async {
+      final notifier = await ProtectionNotifier.create();
+      for (final app in notifier.protectedApps.toList()) {
+        notifier.toggleApp(app);
+      }
+      expect(notifier.protectedApps, isEmpty);
+
+      // Simulates the app being killed and started again.
+      final reloaded = await ProtectionNotifier.create();
+      expect(reloaded.protectedApps, isEmpty);
+      expect(reloaded.isAppProtected('TikTok'), isFalse);
+    });
+
+    test('toggling off does not touch unrelated protected apps', () async {
+      final notifier = await ProtectionNotifier.create();
+      notifier.toggleApp('com.instagram.android');
+
+      expect(notifier.isAppProtected('Instagram'), isFalse);
+      expect(notifier.isAppProtected('TikTok'), isTrue);
+      expect(notifier.isAppProtected('YouTube'), isTrue);
+    });
+
+    test('re-toggling a normal app protects it again', () async {
+      final notifier = await ProtectionNotifier.create();
+      notifier.toggleApp('com.zhiliaoapp.musically');
+      expect(notifier.isAppProtected('TikTok'), isFalse);
+
+      notifier.toggleApp('com.zhiliaoapp.musically', displayName: 'TikTok');
+
+      expect(notifier.isAppProtected('TikTok'), isTrue);
+      expect(notifier.isAppProtected('com.zhiliaoapp.musically'), isTrue);
+    });
+  });
+
   test('updateSettings updates rules and persists', () async {
     final notifier = await ProtectionNotifier.create();
 

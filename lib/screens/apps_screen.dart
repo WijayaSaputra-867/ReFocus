@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../domain/protection_notifier.dart';
 import '../services/platform_service.dart';
+import '../services/translation_service.dart';
 import '../theme.dart';
 
 /// Protected Apps screen: select and toggle protected apps (PRD FR-01).
@@ -37,12 +38,13 @@ class _AppsScreenState extends State<AppsScreen> {
 
   void _showAddAppDialog(BuildContext context) {
     final controller = TextEditingController();
+    final tr = context.read<TranslationService>();
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,
         title: Text(
-          'Add Protected App',
+          tr.t('add_protected_app'),
           style: TextStyle(color: AppColors.textPrimary),
         ),
         content: TextField(
@@ -50,7 +52,7 @@ class _AppsScreenState extends State<AppsScreen> {
           autofocus: true,
           style: TextStyle(color: AppColors.textPrimary),
           decoration: InputDecoration(
-            hintText: 'e.g. Netflix or package name',
+            hintText: tr.t('app_name_hint'),
             hintStyle: TextStyle(color: AppColors.textSecondary.withAlpha(150)),
             enabledBorder: UnderlineInputBorder(
               borderSide: BorderSide(
@@ -66,7 +68,7 @@ class _AppsScreenState extends State<AppsScreen> {
           TextButton(
             onPressed: () => Navigator.pop(ctx),
             child: Text(
-              'Cancel',
+              tr.t('cancel'),
               style: TextStyle(color: AppColors.textSecondary),
             ),
           ),
@@ -77,11 +79,11 @@ class _AppsScreenState extends State<AppsScreen> {
             onPressed: () {
               final name = controller.text.trim();
               if (name.isNotEmpty) {
-                context.read<ProtectionNotifier>().toggleApp(name);
+                context.read<ProtectionNotifier>().setAppProtected(name, true);
               }
               Navigator.pop(ctx);
             },
-            child: Text('Add', style: TextStyle(color: AppColors.background)),
+            child: Text(tr.t('add'), style: TextStyle(color: AppColors.background)),
           ),
         ],
       ),
@@ -91,18 +93,32 @@ class _AppsScreenState extends State<AppsScreen> {
   @override
   Widget build(BuildContext context) {
     final notifier = context.watch<ProtectionNotifier>();
+    final tr = context.watch<TranslationService>();
     final protectedApps = notifier.protectedApps;
 
-    // Use native installed apps; fall back to manually-protected apps list
-    // so users can still manage what's protected before granting permission.
+    // Show installed apps, but also keep manually-added protected entries visible
+    // when they are not represented by the installed apps list. Without this,
+    // a custom distraction app can be added but not toggled off later.
     final List<({String title, String subtitle, String key})> items;
     if (_installedApps.isNotEmpty) {
-      items = _installedApps.map((a) {
+      final installedItems = _installedApps.map((a) {
         return (title: a.appName, subtitle: a.packageName, key: a.packageName);
       }).toList();
+      final manualOnlyItems = protectedApps
+          .where(
+            (name) => !_installedApps.any(
+              (a) =>
+                  notifier.refersToSameApp(name, a.packageName) ||
+                  notifier.refersToSameApp(name, a.appName),
+            ),
+          )
+          .map((name) {
+            return (title: name, subtitle: tr.t('manually_added'), key: name);
+          });
+      items = [...installedItems, ...manualOnlyItems];
     } else {
       items = protectedApps.map((name) {
-        return (title: name, subtitle: 'Manually added', key: name);
+        return (title: name, subtitle: tr.t('manually_added'), key: name);
       }).toList();
     }
     final bool isEmpty = items.isEmpty;
@@ -112,7 +128,7 @@ class _AppsScreenState extends State<AppsScreen> {
       appBar: AppBar(
         backgroundColor: AppColors.background,
         title: Text(
-          'Protected Apps',
+          tr.t('protected_apps_title'),
           style: TextStyle(
             color: AppColors.textPrimary,
             fontWeight: FontWeight.w600,
@@ -123,12 +139,12 @@ class _AppsScreenState extends State<AppsScreen> {
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh),
-            tooltip: 'Refresh installed apps',
+            tooltip: tr.t('refresh_installed_apps'),
             onPressed: _fetchInstalledApps,
           ),
           IconButton(
             icon: const Icon(Icons.add),
-            tooltip: 'Add custom app',
+            tooltip: tr.t('add_custom_app'),
             onPressed: () => _showAddAppDialog(context),
           ),
         ],
@@ -138,7 +154,7 @@ class _AppsScreenState extends State<AppsScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
             child: Text(
-              'Selected apps count toward your distraction timer across all switches.',
+              tr.t('apps_description'),
               style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
             ),
           ),
@@ -185,9 +201,15 @@ class _AppsScreenState extends State<AppsScreen> {
                             value: isProtected,
                             activeThumbColor: AppColors.accentIdle,
                             inactiveTrackColor: AppColors.surface,
-                            onChanged: (_) {
-                              // Toggle key (package name if available, else title)
-                              notifier.toggleApp(item.key);
+                            onChanged: (value) {
+                              // Use the switch's intended next value instead of
+                              // a blind toggle so an already-protected app can
+                              // always be returned to a normal app reliably.
+                              notifier.setAppProtected(
+                                item.key,
+                                value,
+                                displayName: item.title,
+                              );
                             },
                           ),
                         ),
@@ -198,7 +220,7 @@ class _AppsScreenState extends State<AppsScreen> {
           Padding(
             padding: const EdgeInsets.all(16),
             child: Text(
-              '${protectedApps.length} apps currently protected.',
+              tr.t('apps_currently_protected', {'count': protectedApps.length}),
               style: TextStyle(
                 color: AppColors.textSecondary.withAlpha(150),
                 fontSize: 12,
@@ -220,6 +242,7 @@ class _EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tr = context.watch<TranslationService>();
     return Center(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 40),
@@ -233,7 +256,7 @@ class _EmptyState extends StatelessWidget {
             ),
             const SizedBox(height: 20),
             Text(
-              'No apps found',
+              tr.t('no_apps_found'),
               style: TextStyle(
                 color: AppColors.textPrimary,
                 fontSize: 18,
@@ -242,8 +265,7 @@ class _EmptyState extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              'Usage Access permission is required to list installed apps. '
-              'Grant it in the Permissions tab, then tap Refresh.',
+              tr.t('no_apps_found_message'),
               style: TextStyle(
                 color: AppColors.textSecondary,
                 fontSize: 13,
@@ -266,7 +288,7 @@ class _EmptyState extends StatelessWidget {
               ),
               onPressed: onRetry,
               icon: const Icon(Icons.refresh, size: 18),
-              label: const Text('Retry'),
+              label: Text(tr.t('retry')),
             ),
           ],
         ),

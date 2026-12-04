@@ -6,6 +6,7 @@ import '../domain/protection_notifier.dart';
 import '../domain/protection_state.dart';
 import '../screens/focus_screen.dart';
 import '../services/platform_service.dart';
+import '../services/translation_service.dart';
 import '../theme.dart';
 
 class HomeScreen extends StatelessWidget {
@@ -14,6 +15,7 @@ class HomeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final notifier = context.watch<ProtectionNotifier>();
+    final tr = context.watch<TranslationService>();
     final snap = notifier.snap;
     final settings = notifier.settings;
 
@@ -50,7 +52,7 @@ class HomeScreen extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        'Take back your attention.',
+                        tr.t('tagline'),
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
                           color: AppColors.textSecondary,
                         ),
@@ -90,7 +92,7 @@ class HomeScreen extends StatelessWidget {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'Izin Diperlukan',
+                                  tr.t('permission_required_title'),
                                   style: TextStyle(
                                     color: AppColors.textPrimary,
                                     fontWeight: FontWeight.w600,
@@ -99,7 +101,7 @@ class HomeScreen extends StatelessWidget {
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  'Akses Penggunaan & Tampilkan di Atas Aplikasi Lain dibutuhkan agar blocker aktif.',
+                                  tr.t('permission_required_message'),
                                   style: TextStyle(
                                     color: AppColors.textSecondary,
                                     fontSize: 11,
@@ -118,7 +120,7 @@ class HomeScreen extends StatelessWidget {
                               }
                             },
                             child: Text(
-                              'Beri Izin',
+                              tr.t('grant_permission'),
                               style: TextStyle(
                                 color: AppColors.accentCooldown,
                                 fontWeight: FontWeight.w600,
@@ -173,8 +175,8 @@ class HomeScreen extends StatelessWidget {
                       },
                       child: Text(
                         snap.status == ProtectionStatus.distracting
-                            ? 'DEV: Exit app'
-                            : 'DEV: Open TikTok',
+                            ? tr.t('dev_exit_app')
+                            : tr.t('dev_open_tiktok'),
                         style: TextStyle(
                           color: AppColors.accentIdle,
                           fontSize: 11,
@@ -184,7 +186,7 @@ class HomeScreen extends StatelessWidget {
                     TextButton(
                       onPressed: notifier.debugAdvanceState,
                       child: Text(
-                        'Cycle (${snap.status.name})',
+                        '${tr.t('dev_cycle')} (${snap.status.name})',
                         style: TextStyle(
                           color: AppColors.textSecondary,
                           fontSize: 11,
@@ -193,12 +195,12 @@ class HomeScreen extends StatelessWidget {
                     ),
                     TextButton(
                       onPressed: () => PlatformService.showOverlayBlocker(
-                        title: 'Refocus Blocker Test',
-                        message: 'Ini adalah preview blocker saat batas waktu aplikasi tercapai.',
+                        title: tr.t('test_blocker_title'),
+                        message: tr.t('test_blocker_preview_message'),
                         seconds: 5,
                       ),
                       child: Text(
-                        'Test Blocker',
+                        tr.t('test_blocker'),
                         style: TextStyle(
                           color: AppColors.accentDistracting,
                           fontSize: 11,
@@ -224,8 +226,8 @@ class _StatusCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (icon, label, sub, accent) = _content(snap, settings);
-    final subMessage = _subMessage(snap, settings);
+    final (icon, label, sub, accent) = _content(context, snap, settings);
+    final subMessage = _subMessage(context, snap, settings);
     final cooldownProgress =
         snap.status == ProtectionStatus.cooldown && settings.cooldownSeconds > 0
         ? 1.0 -
@@ -318,9 +320,11 @@ class _StatusCard extends StatelessWidget {
   }
 
   (IconData, String, String, Color) _content(
+    BuildContext context,
     ProtectionSnapshot s,
     ProtectionSettings cfg,
   ) {
+    final tr = context.watch<TranslationService>();
     switch (s.status) {
       case ProtectionStatus.idle:
         if (s.elapsedSeconds > 0) {
@@ -328,15 +332,15 @@ class _StatusCard extends StatelessWidget {
           final ss = (s.elapsedSeconds % 60).toString().padLeft(2, '0');
           return (
             Icons.pause_circle_outline,
-            'SESI DIJEDA',
+            tr.t('status_paused'),
             '$mm:$ss',
             AppColors.accentDistracting,
           );
         }
         return (
           Icons.shield_outlined,
-          s.protectionEnabled ? 'PROTECTION ON' : 'PROTECTION OFF',
-          s.protectionEnabled ? 'All clear' : 'Tap below to enable protection',
+          s.protectionEnabled ? tr.t('protection_on') : tr.t('protection_off'),
+          s.protectionEnabled ? tr.t('all_clear') : tr.t('tap_to_enable_protection'),
           s.protectionEnabled ? AppColors.accentIdle : AppColors.textSecondary,
         );
       case ProtectionStatus.distracting:
@@ -344,7 +348,7 @@ class _StatusCard extends StatelessWidget {
         final ss = (s.elapsedSeconds % 60).toString().padLeft(2, '0');
         return (
           Icons.timer_outlined,
-          'DISTRACTING',
+          tr.t('status_distracting'),
           '$mm:$ss',
           AppColors.accentDistracting,
         );
@@ -356,41 +360,48 @@ class _StatusCard extends StatelessWidget {
         final ss = (s.cooldownRemainingSeconds % 60).toString().padLeft(2, '0');
         return (
           Icons.hourglass_top_outlined,
-          'COOLING DOWN',
+          tr.t('status_cooldown'),
           '$mm:$ss',
           AppColors.accentCooldown,
         );
       case ProtectionStatus.dailyLocked:
         return (
           Icons.lock_outline,
-          'DAILY LIMIT REACHED',
-          'Resets at midnight',
+          tr.t('status_daily_limit'),
+          tr.t('resets_at_midnight'),
           AppColors.accentLocked,
         );
     }
   }
 
-  String? _subMessage(ProtectionSnapshot s, ProtectionSettings cfg) {
+  String? _subMessage(
+    BuildContext context,
+    ProtectionSnapshot s,
+    ProtectionSettings cfg,
+  ) {
+    final tr = context.watch<TranslationService>();
     switch (s.status) {
       case ProtectionStatus.idle:
         if (s.elapsedSeconds > 0) {
           final rem = (cfg.triggerSeconds - s.elapsedSeconds).clamp(0, cfg.triggerSeconds);
           final mm = rem ~/ 60;
           final ss = rem % 60;
-          return 'Sesi dijeda • Sisa jatah: ${(mm).toString().padLeft(2, '0')}:${(ss).toString().padLeft(2, '0')}';
+          return tr.t('paused_remaining', {
+            'time': '${(mm).toString().padLeft(2, '0')}:${(ss).toString().padLeft(2, '0')}',
+          });
         }
         return null;
       case ProtectionStatus.distracting:
         final remaining = cfg.triggerSeconds - s.elapsedSeconds;
         if (remaining <= 60) {
-          return 'Cooldown starts in under a minute…';
+          return tr.t('cooldown_under_minute');
         }
         final mm = remaining ~/ 60;
-        return '$mm min until cooldown kicks in.';
+        return tr.t('minutes_until_cooldown', {'minutes': mm});
       case ProtectionStatus.cooldown:
-        return 'Take a breath. Refocus. The urge will pass.';
+        return tr.t('cooldown_support_message');
       case ProtectionStatus.dailyLocked:
-        return "You've hit today's limit. Great job resisting — see you tomorrow.";
+        return tr.t('daily_limit_support_message');
     }
   }
 }
@@ -418,7 +429,7 @@ class _SessionRow extends StatelessWidget {
           Icon(Icons.repeat_outlined, color: AppColors.textSecondary, size: 18),
           const SizedBox(width: 12),
           Text(
-            'Sessions today',
+            context.watch<TranslationService>().t('sessions_today'),
             style: Theme.of(
               context,
             ).textTheme.bodyMedium?.copyWith(color: AppColors.textSecondary),
@@ -471,7 +482,9 @@ class _ProtectionToggle extends StatelessWidget {
             ),
             const SizedBox(width: 12),
             Text(
-              enabled ? 'Protection enabled' : 'Protection disabled',
+              context.watch<TranslationService>().t(
+                enabled ? 'protection_enabled' : 'protection_disabled',
+              ),
               style: Theme.of(context).textTheme.bodyLarge?.copyWith(
                 color: enabled ? AppColors.accentIdle : AppColors.textSecondary,
                 fontWeight: FontWeight.w500,
@@ -523,8 +536,8 @@ class _FocusButton extends StatelessWidget {
             Expanded(
               child: Text(
                 isActive
-                    ? 'Focus in progress — tap to view'
-                    : 'Start a focus session',
+                    ? context.watch<TranslationService>().t('focus_in_progress_tap')
+                    : context.watch<TranslationService>().t('start_focus_session'),
                 style: TextStyle(color: color, fontSize: 14),
               ),
             ),

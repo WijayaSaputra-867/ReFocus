@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import '../domain/focus_notifier.dart';
 import '../domain/protection_notifier.dart';
 import '../domain/protection_state.dart';
 import '../services/advanced_features_service.dart';
@@ -19,17 +20,29 @@ class RulesScreen extends StatefulWidget {
 
 class _RulesScreenState extends State<RulesScreen> {
   late ProtectionSettings _draft;
+  bool _draftInitialized = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _draft = const ProtectionSettings();
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _draft = context.read<ProtectionNotifier>().settings;
+    if (!_draftInitialized) {
+      _draft = context.read<ProtectionNotifier>().settings;
+      _draftInitialized = true;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final tr = context.watch<TranslationService>();
     final advanced = context.watch<AdvancedFeaturesService>();
+    final socialMinutes = (advanced.categoryRules['Social'] ?? 0) ~/ 60;
+    final gamesMinutes = (advanced.categoryRules['Games'] ?? 0) ~/ 60;
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -62,7 +75,7 @@ class _RulesScreenState extends State<RulesScreen> {
           const SizedBox(height: 24),
           _RuleSlider(
             label: tr.t('daily_limit'),
-            sublabel: '${_draft.dailySessionLimit} sessions',
+            sublabel: '${_draft.dailySessionLimit} ${tr.sessionWord(_draft.dailySessionLimit)}',
             value: _draft.dailySessionLimit.toDouble(),
             min: 1,
             max: 20,
@@ -110,7 +123,7 @@ class _RulesScreenState extends State<RulesScreen> {
 
           const SizedBox(height: 36),
           Text(
-            'Preferences & Advanced',
+            tr.t('preferences_advanced'),
             style: TextStyle(
               color: AppColors.textSecondary,
               fontWeight: FontWeight.w600,
@@ -155,11 +168,11 @@ class _RulesScreenState extends State<RulesScreen> {
                     color: AppColors.accentIdle,
                     fontWeight: FontWeight.w600,
                   ),
-                  items: const [
-                    DropdownMenuItem(value: 'en', child: Text('English')),
+                  items: [
+                    DropdownMenuItem(value: 'en', child: Text(tr.t('english'))),
                     DropdownMenuItem(
                       value: 'id',
-                      child: Text('Bahasa Indonesia'),
+                      child: Text(tr.t('indonesian')),
                     ),
                   ],
                   onChanged: (val) {
@@ -175,8 +188,8 @@ class _RulesScreenState extends State<RulesScreen> {
           // ── Encrypted Backup & Restore (Phase 6) ──
           _SettingsTile(
             icon: Icons.security,
-            title: 'Encrypted Backup & Restore',
-            subtitle: 'Local-first encrypted export and restore',
+            title: tr.t('backup_restore_title'),
+            subtitle: tr.t('backup_restore_subtitle'),
             onTap: () => _showBackupDialog(context),
           ),
 
@@ -185,8 +198,8 @@ class _RulesScreenState extends State<RulesScreen> {
           // ── Website Blocking (Phase 6) ──
           _SettingsTile(
             icon: Icons.block,
-            title: 'Website Blocking',
-            subtitle: '${advanced.blockedWebsites.length} domains in blocklist',
+            title: tr.t('website_blocking'),
+            subtitle: tr.t('website_blocking_subtitle', {'count': advanced.blockedWebsites.length}),
             onTap: () => _showWebsiteBlockingDialog(context, advanced),
           ),
 
@@ -195,9 +208,8 @@ class _RulesScreenState extends State<RulesScreen> {
           // ── Category Rules (Phase 6) ──
           _SettingsTile(
             icon: Icons.category_outlined,
-            title: 'Category Rules',
-            subtitle:
-                'Social (${advanced.categoryRules['Social']! ~/ 60}m), Games (${advanced.categoryRules['Games']! ~/ 60}m)',
+            title: tr.t('category_rules'),
+            subtitle: tr.t('category_rules_subtitle', {'social': socialMinutes, 'games': gamesMinutes}),
             onTap: () => _showCategoryDialog(context, advanced),
           ),
 
@@ -209,12 +221,13 @@ class _RulesScreenState extends State<RulesScreen> {
 
   void _showBackupDialog(BuildContext context) {
     final passCtrl = TextEditingController();
+    final tr = context.read<TranslationService>();
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,
         title: Text(
-          'Encrypted Backup',
+          tr.t('encrypted_backup'),
           style: TextStyle(color: AppColors.textPrimary),
         ),
         content: Column(
@@ -222,7 +235,7 @@ class _RulesScreenState extends State<RulesScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Your data stays 100% on your device. Export or import an encrypted backup with a local passphrase.',
+              tr.t('backup_description'),
               style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
             ),
             const SizedBox(height: 16),
@@ -231,7 +244,7 @@ class _RulesScreenState extends State<RulesScreen> {
               obscureText: true,
               style: TextStyle(color: AppColors.textPrimary),
               decoration: InputDecoration(
-                labelText: 'Passphrase',
+                labelText: tr.t('passphrase'),
                 labelStyle: TextStyle(color: AppColors.textSecondary),
                 filled: true,
                 fillColor: AppColors.background,
@@ -246,7 +259,7 @@ class _RulesScreenState extends State<RulesScreen> {
           TextButton(
             onPressed: () => Navigator.pop(ctx),
             child: Text(
-              'Cancel',
+              tr.t('cancel'),
               style: TextStyle(color: AppColors.textSecondary),
             ),
           ),
@@ -261,8 +274,8 @@ class _RulesScreenState extends State<RulesScreen> {
                 Navigator.pop(ctx);
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
-                    content: const Text(
-                      'Encrypted backup copied to clipboard!',
+                    content: Text(
+                      tr.t('backup_copied'),
                     ),
                     backgroundColor: AppColors.surface,
                   ),
@@ -270,27 +283,41 @@ class _RulesScreenState extends State<RulesScreen> {
               }
             },
             child: Text(
-              'Export',
+              tr.t('export'),
               style: TextStyle(color: AppColors.accentIdle),
             ),
           ),
           TextButton(
             onPressed: () async {
               if (passCtrl.text.trim().isEmpty) return;
+              final protection = context.read<ProtectionNotifier>();
+              final focus = context.read<FocusNotifier>();
+              final translation = context.read<TranslationService>();
+              final advanced = context.read<AdvancedFeaturesService>();
+
               final data = await Clipboard.getData(Clipboard.kTextPlain);
               if (data?.text == null) return;
               final ok = await BackupService.restoreFromBackup(
                 data!.text!,
                 passCtrl.text.trim(),
               );
+              if (ok) {
+                await protection.reloadAllFromStorage();
+                await focus.reloadFromStorage();
+                await translation.reloadFromStorage();
+                await advanced.reloadFromStorage();
+                if (mounted) {
+                  _draft = protection.settings;
+                }
+              }
               if (ctx.mounted) {
                 Navigator.pop(ctx);
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
                     content: Text(
                       ok
-                          ? 'Backup restored successfully!'
-                          : 'Failed to restore: invalid passphrase or data.',
+                          ? tr.t('backup_restored')
+                          : tr.t('backup_restore_failed'),
                     ),
                     backgroundColor: AppColors.surface,
                   ),
@@ -298,7 +325,7 @@ class _RulesScreenState extends State<RulesScreen> {
               }
             },
             child: Text(
-              'Restore from Clip',
+              tr.t('restore_from_clipboard'),
               style: TextStyle(color: AppColors.accentDistracting),
             ),
           ),
@@ -311,6 +338,7 @@ class _RulesScreenState extends State<RulesScreen> {
     BuildContext context,
     AdvancedFeaturesService service,
   ) {
+    final tr = context.read<TranslationService>();
     final siteCtrl = TextEditingController();
     showDialog(
       context: context,
@@ -318,7 +346,7 @@ class _RulesScreenState extends State<RulesScreen> {
         builder: (context, setDlgState) => AlertDialog(
           backgroundColor: AppColors.surface,
           title: Text(
-            'Blocked Websites',
+            tr.t('blocked_websites'),
             style: TextStyle(color: AppColors.textPrimary),
           ),
           content: SizedBox(
@@ -333,7 +361,7 @@ class _RulesScreenState extends State<RulesScreen> {
                         controller: siteCtrl,
                         style: TextStyle(color: AppColors.textPrimary),
                         decoration: InputDecoration(
-                          hintText: 'e.g. twitter.com',
+                          hintText: tr.t('website_hint'),
                           hintStyle: TextStyle(
                             color: AppColors.textSecondary.withAlpha(120),
                           ),
@@ -396,7 +424,7 @@ class _RulesScreenState extends State<RulesScreen> {
             TextButton(
               onPressed: () => Navigator.pop(ctx),
               child: Text(
-                'Close',
+                tr.t('close'),
                 style: TextStyle(color: AppColors.textSecondary),
               ),
             ),
@@ -410,12 +438,13 @@ class _RulesScreenState extends State<RulesScreen> {
     BuildContext context,
     AdvancedFeaturesService service,
   ) {
+    final tr = context.read<TranslationService>();
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,
         title: Text(
-          'Per-Category Rules',
+          tr.t('per_category_rules'),
           style: TextStyle(color: AppColors.textPrimary),
         ),
         content: Column(
@@ -424,7 +453,7 @@ class _RulesScreenState extends State<RulesScreen> {
             final mins = entry.value ~/ 60;
             return ListTile(
               title: Text(
-                entry.key,
+                _categoryLabel(context, entry.key),
                 style: TextStyle(color: AppColors.textPrimary),
               ),
               trailing: DropdownButton<int>(
@@ -449,7 +478,7 @@ class _RulesScreenState extends State<RulesScreen> {
           TextButton(
             onPressed: () => Navigator.pop(ctx),
             child: Text(
-              'Close',
+              tr.t('close'),
               style: TextStyle(color: AppColors.textSecondary),
             ),
           ),
@@ -459,8 +488,21 @@ class _RulesScreenState extends State<RulesScreen> {
   }
 
   String _fmtMinutes(int seconds) {
-    final m = seconds ~/ 60;
-    return m == 1 ? '1 minute' : '$m minutes';
+    return context.read<TranslationService>().formatMinutesLabel(seconds);
+  }
+
+  String _categoryLabel(BuildContext context, String key) {
+    final tr = context.read<TranslationService>();
+    switch (key) {
+      case 'Social':
+        return tr.t('category_social');
+      case 'Entertainment':
+        return tr.t('category_entertainment');
+      case 'Games':
+        return tr.t('category_games');
+      default:
+        return key;
+    }
   }
 }
 

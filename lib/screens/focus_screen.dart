@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../domain/focus_notifier.dart';
 import '../domain/protection_notifier.dart';
+import '../services/translation_service.dart';
 import '../theme.dart';
 
 /// Focus Mode screen (Phase 4).
@@ -15,6 +16,7 @@ class FocusScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final focus = context.watch<FocusNotifier>();
     final protected = context.watch<ProtectionNotifier>().protectedApps.length;
+    final tr = context.watch<TranslationService>();
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -27,7 +29,7 @@ class FocusScreen extends StatelessWidget {
           onPressed: () => Navigator.of(context).pop(),
         ),
         title: Text(
-          'Focus Mode',
+          tr.t('focus_mode'),
           style: TextStyle(
             color: AppColors.textPrimary,
             fontWeight: FontWeight.w600,
@@ -102,7 +104,7 @@ class _MainView extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(vertical: 18),
                     ),
                     onPressed: focus.cancelFocus,
-                    child: const Text('Cancel Focus'),
+                    child: Text(context.watch<TranslationService>().t('cancel_focus')),
                   )
                 : FilledButton(
                     style: FilledButton.styleFrom(
@@ -114,8 +116,8 @@ class _MainView extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(vertical: 18),
                     ),
                     onPressed: focus.startFocus,
-                    child: const Text(
-                      'Start Focus',
+                    child: Text(
+                      context.watch<TranslationService>().t('start_focus'),
                       style: TextStyle(
                         fontWeight: FontWeight.w700,
                         fontSize: 16,
@@ -129,8 +131,11 @@ class _MainView extends StatelessWidget {
           // ── Today's completions ──────────────────────────────────────────
           Text(
             focus.completedToday == 0
-                ? 'No focus sessions today yet'
-                : '${focus.completedToday} session${focus.completedToday == 1 ? '' : 's'} completed today',
+                ? context.watch<TranslationService>().t('focus_none_today')
+                : context.watch<TranslationService>().t('focus_completed_today', {
+                    'count': focus.completedToday,
+                    'sessionWord': context.watch<TranslationService>().sessionWord(focus.completedToday),
+                  }),
             style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
           ),
 
@@ -192,7 +197,7 @@ class _CircularTimer extends StatelessWidget {
               ),
               if (isActive)
                 Text(
-                  'remaining',
+                  context.watch<TranslationService>().t('focus_remaining'),
                   style: TextStyle(
                     color: AppColors.textSecondary,
                     fontSize: 13,
@@ -200,7 +205,7 @@ class _CircularTimer extends StatelessWidget {
                 )
               else
                 Text(
-                  'focus',
+                  context.watch<TranslationService>().t('focus_label'),
                   style: TextStyle(
                     color: AppColors.textSecondary,
                     fontSize: 13,
@@ -336,8 +341,11 @@ class _PolicyNote extends StatelessWidget {
           Expanded(
             child: Text(
               protectedCount == 0
-                  ? 'No apps are currently protected.'
-                  : '$protectedCount protected app${protectedCount == 1 ? '' : 's'} will be monitored during focus.',
+                  ? context.watch<TranslationService>().t('no_protected_apps')
+                  : context.watch<TranslationService>().t('protected_apps_monitored', {
+                      'count': protectedCount,
+                      'appWord': context.watch<TranslationService>().appWord(protectedCount),
+                    }),
               style: TextStyle(
                 color: AppColors.textSecondary,
                 fontSize: 12,
@@ -371,7 +379,7 @@ class _CompletedView extends StatelessWidget {
           ),
           const SizedBox(height: 24),
           Text(
-            'Focus complete!',
+            context.watch<TranslationService>().t('focus_complete'),
             style: TextStyle(
               color: AppColors.textPrimary,
               fontSize: 28,
@@ -381,13 +389,18 @@ class _CompletedView extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            'You stayed focused for ${focus.durationMinutes} minutes.',
+            context.watch<TranslationService>().t('focused_for_minutes', {
+              'minutes': focus.durationMinutes,
+            }),
             style: TextStyle(color: AppColors.textSecondary, fontSize: 15),
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 8),
           Text(
-            '${focus.completedToday} session${focus.completedToday == 1 ? '' : 's'} today',
+            context.watch<TranslationService>().t('sessions_today_short', {
+              'count': focus.completedToday,
+              'sessionWord': context.watch<TranslationService>().sessionWord(focus.completedToday),
+            }),
             style: TextStyle(
               color: AppColors.accentIdle,
               fontSize: 13,
@@ -407,8 +420,8 @@ class _CompletedView extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(vertical: 18),
               ),
               onPressed: focus.dismissCompleted,
-              child: const Text(
-                'Start another',
+              child: Text(
+                context.watch<TranslationService>().t('start_another'),
                 style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
               ),
             ),
@@ -417,7 +430,7 @@ class _CompletedView extends StatelessWidget {
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
             child: Text(
-              'Done',
+              context.watch<TranslationService>().t('done'),
               style: TextStyle(color: AppColors.textSecondary),
             ),
           ),

@@ -130,18 +130,6 @@ class RefocusForegroundService : Service() {
             )
         )
 
-        private val DEFAULT_PROTECTED_PACKAGES = setOf(
-            "com.zhiliaoapp.musically",
-            "com.ss.android.ugc.trill",
-            "com.ss.android.ugc.aweme",
-            "com.instagram.android",
-            "com.google.android.youtube",
-            "com.mobile.legends",
-            "com.facebook.katana",
-            "com.facebook.lite",
-            "com.twitter.android"
-        )
-
         fun startService(context: Context, initialPackage: String? = null) {
             try {
                 val intent = Intent(context, RefocusForegroundService::class.java).apply {
@@ -159,7 +147,7 @@ class RefocusForegroundService : Service() {
             }
         }
 
-        fun scheduleRestart(context: Context) {
+        fun scheduleRestart(context: Context, triggerAt: Long = System.currentTimeMillis() + 1000L) {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val enabled = prefs.getBoolean(K_ENABLED, false)
             if (!enabled) return
@@ -178,7 +166,6 @@ class RefocusForegroundService : Service() {
                         PendingIntent.FLAG_UPDATE_CURRENT
                 )
                 val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-                val triggerAt = System.currentTimeMillis() + 1000L
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                     try {
                         am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
@@ -228,9 +215,15 @@ class RefocusForegroundService : Service() {
         var instance: RefocusForegroundService? = null
             private set
 
+        /**
+         * Reads the protected app list from the Flutter-owned preferences.
+         *
+         * The list is the single source of truth: it must contain *only* what the
+         * user selected in the Apps screen. Never seed hardcoded defaults here, or
+         * un-protecting an app would have no effect on enforcement.
+         */
         fun getProtectedAppList(context: Context): Set<String> {
             val result = mutableSetOf<String>()
-            result.addAll(DEFAULT_PROTECTED_PACKAGES)
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
             try {
@@ -319,6 +312,7 @@ class RefocusForegroundService : Service() {
     }
 
     private var currentActivePackage: String? = null
+    private var lastProtectedAppSeenAt = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -330,6 +324,7 @@ class RefocusForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startInForeground()
+        tick()
         val pkg = intent?.getStringExtra("extra_pkg")
         if (!pkg.isNullOrBlank()) {
             handleForegroundAppChange(pkg)
@@ -367,16 +362,21 @@ class RefocusForegroundService : Service() {
             val status = prefs.getString(K_STATUS, "idle") ?: "idle"
             if (status == "distracting") {
                 prefs.edit().putString(K_STATUS, "idle").apply()
-                val appName = currentActivePackage?.let { getAppDisplayName(it) } ?: "Aplikasi"
+                val appName = currentActivePackage?.let { getAppDisplayName(it) }
+                    ?: RefocusI18n.appFallback(prefs)
                 val elapsed = getSafeInt(prefs, K_ELAPSED, 0)
                 val triggerSec = getSafeInt(prefs, K_TRIGGER, 300)
                 if (elapsed > 0) {
                     updateForegroundNotification(
                         "Refocus • $appName",
-                        "Sesi dijeda: ${formatSeconds(elapsed)} / ${formatSeconds(triggerSec)}"
+                        RefocusI18n.pausedSessionText(
+                            prefs,
+                            formatSeconds(elapsed),
+                            formatSeconds(triggerSec)
+                        )
                     )
                 } else {
-                    updateForegroundNotification("Refocus", "Proteksi aktif di latar belakang")
+                    updateForegroundNotification("Refocus", RefocusI18n.foregroundIdleText(prefs))
                 }
             }
             currentActivePackage = pkg
@@ -384,6 +384,7 @@ class RefocusForegroundService : Service() {
         }
 
         currentActivePackage = pkg
+        lastProtectedAppSeenAt = System.currentTimeMillis()
         val status = prefs.getString(K_STATUS, "idle") ?: "idle"
         val sessions = getSafeInt(prefs, K_SESSIONS, 0)
         val limit = getSafeInt(prefs, K_LIMIT, 5)
@@ -405,7 +406,11 @@ class RefocusForegroundService : Service() {
                 prefs.edit().putString(K_STATUS, "distracting").apply()
                 updateForegroundNotification(
                     "Refocus • $appName",
-                    "Sesi berjalan: ${formatSeconds(elapsed)} / ${formatSeconds(triggerSec)}"
+                    RefocusI18n.runningSessionText(
+                        prefs,
+                        formatSeconds(elapsed),
+                        formatSeconds(triggerSec)
+                    )
                 )
             }
         }
@@ -490,23 +495,27 @@ class RefocusForegroundService : Service() {
                     .apply()
                 updateForegroundNotification(
                     "Refocus",
-                    if (isMax) "Batas harian tercapai ($nextSessions/$limit)"
-                    else "Proteksi aktif di latar belakang (Sesi $nextSessions/$limit selesai)"
+                    if (isMax) RefocusI18n.dailyLimitProgressText(prefs, nextSessions, limit)
+                    else RefocusI18n.sessionFinishedProgressText(prefs, nextSessions, limit)
                 )
                 if (isMax) {
                     sendCooldownFinishedNotification(
-                        "Batas Harian Tercapai",
-                        "Jatah sesi fokus hari ini ($limit sesi) telah habis. Kembali lagi besok."
+                        RefocusI18n.dailyLimitFinishedTitle(prefs),
+                        RefocusI18n.dailyLimitFinishedMessage(prefs, limit)
                     )
                 } else {
                     sendCooldownFinishedNotification(
-                        "Waktu Istirahat Selesai",
-                        "Jeda istirahat selesai. Sesi $nextSessions dari $limit selesai digunakan."
+                        RefocusI18n.breakFinishedTitle(prefs),
+                        RefocusI18n.breakFinishedMessage(prefs, nextSessions, limit)
                     )
                 }
+                return
             } else {
                 prefs.edit().putInt(K_COOLDOWN_REMAINING, currentCooldown).apply()
-                updateForegroundNotification("Refocus • Jeda Istirahat", "Cooldown tersisa: ${formatSeconds(currentCooldown)}")
+                updateForegroundNotification(
+                    RefocusI18n.cooldownNotificationTitle(prefs),
+                    RefocusI18n.cooldownNotificationText(prefs, formatSeconds(currentCooldown))
+                )
             }
         }
 
@@ -515,6 +524,7 @@ class RefocusForegroundService : Service() {
 
         if (isProtected) {
             currentActivePackage = foreground
+            lastProtectedAppSeenAt = now
             val appName = getAppDisplayName(foreground)
 
             when {
@@ -537,6 +547,7 @@ class RefocusForegroundService : Service() {
                             .putLong(K_COOLDOWN_UNTIL, until)
                             .putInt(K_TOTAL_DISTRACTION, nextTotal)
                             .apply()
+                        scheduleRestart(applicationContext, until + 1000L)
                         triggerBlocker(isDailyLock = false)
                     } else {
                         prefs.edit()
@@ -545,7 +556,11 @@ class RefocusForegroundService : Service() {
                             .apply()
                         updateForegroundNotification(
                             "Refocus • $appName",
-                            "Sesi berjalan: ${formatSeconds(nextElapsed)} / ${formatSeconds(triggerSec)}"
+                            RefocusI18n.runningSessionText(
+                                prefs,
+                                formatSeconds(nextElapsed),
+                                formatSeconds(triggerSec)
+                            )
                         )
                     }
                 }
@@ -562,6 +577,7 @@ class RefocusForegroundService : Service() {
                             .putLong(K_COOLDOWN_UNTIL, until)
                             .putInt(K_TOTAL_DISTRACTION, nextTotal)
                             .apply()
+                        scheduleRestart(applicationContext, until + 1000L)
                         triggerBlocker(isDailyLock = false)
                     } else {
                         prefs.edit()
@@ -571,35 +587,54 @@ class RefocusForegroundService : Service() {
                             .apply()
                         updateForegroundNotification(
                             "Refocus • $appName",
-                            "Sesi berjalan: ${formatSeconds(nextElapsed)} / ${formatSeconds(triggerSec)}"
+                            RefocusI18n.runningSessionText(
+                                prefs,
+                                formatSeconds(nextElapsed),
+                                formatSeconds(triggerSec)
+                            )
                         )
                     }
                 }
             }
         } else {
-            // If the foreground app cannot be detected for a moment (for example, while the
-            // Refocus app itself is swiped away from recents), do not immediately clear the
-            // active distraction state. Keep tracking until we confirm the user actually left the
-            // protected app.
+            // If detection momentarily drops to null (for example, during app
+            // transitions or when swiping away), keep the session alive only for
+            // a short grace period. After that, treat the protected app as closed
+            // and stop reopening blockers or counting time.
             if (status == "distracting") {
                 val activePkg = currentActivePackage
-                val stillProtected = activePkg != null && isProtectedApp(activePkg)
-                if (activePkg == null || activePkg.isBlank()) {
-                    return
-                }
-                if (!stillProtected) {
-                    prefs.edit()
-                        .putString(K_STATUS, "idle")
-                        .apply()
-                    val appName = currentActivePackage?.let { getAppDisplayName(it) } ?: "Aplikasi"
-                    if (elapsed > 0) {
-                        updateForegroundNotification(
-                            "Refocus • $appName",
-                            "Sesi dijeda: ${formatSeconds(elapsed)} / ${formatSeconds(triggerSec)}"
-                        )
-                    } else {
-                        updateForegroundNotification("Refocus", "Proteksi aktif di latar belakang")
+                val appName = activePkg?.let { getAppDisplayName(it) }
+                    ?: RefocusI18n.appFallback(prefs)
+
+                if (foreground == null) {
+                    val withinGrace =
+                        lastProtectedAppSeenAt > 0L &&
+                        (now - lastProtectedAppSeenAt) < 5_000L &&
+                        activePkg != null &&
+                        activePkg.isNotBlank() &&
+                        isProtectedApp(activePkg)
+                    if (withinGrace) {
+                        return
                     }
+                    currentActivePackage = null
+                } else {
+                    currentActivePackage = foreground
+                }
+
+                prefs.edit()
+                    .putString(K_STATUS, "idle")
+                    .apply()
+                if (elapsed > 0) {
+                    updateForegroundNotification(
+                        "Refocus • $appName",
+                        RefocusI18n.pausedSessionText(
+                            prefs,
+                            formatSeconds(elapsed),
+                            formatSeconds(triggerSec)
+                        )
+                    )
+                } else {
+                    updateForegroundNotification("Refocus", RefocusI18n.foregroundIdleText(prefs))
                 }
             }
         }
@@ -624,13 +659,11 @@ class RefocusForegroundService : Service() {
         val cooldownUntil = getSafeLong(prefs, K_COOLDOWN_UNTIL)
         val cooldownRemaining = if (cooldownUntil > now) ((cooldownUntil - now) / 1000).toInt() else getSafeInt(prefs, K_COOLDOWN_REMAINING, 0)
 
-        val title = if (isDailyLock) "Batas Harian Tercapai" else "Waktunya Istirahat"
-        val message = if (isDailyLock) {
-            "Jatah sesi harian Anda sudah habis. Kembali lagi besok."
-        } else if (status == "cooldown" && cooldownRemaining > 0) {
-            "Aplikasi sedang dalam masa jeda (cooldown). Waktu istirahat tersisa: ${formatSeconds(cooldownRemaining)}."
+        val title = RefocusI18n.blockerTitle(prefs, isDailyLock)
+        val message = if (status == "cooldown" && cooldownRemaining > 0) {
+            RefocusI18n.blockerMessage(prefs, isDailyLock, formatSeconds(cooldownRemaining))
         } else {
-            "Waktu buka aplikasi sudah habis. Tarik napas sejenak."
+            RefocusI18n.blockerMessage(prefs, isDailyLock)
         }
 
         sendBlockerNotification(title, message)
@@ -701,7 +734,7 @@ class RefocusForegroundService : Service() {
                 setPadding(0, (14 * density).toInt(), 0, (20 * density).toInt())
             }
             val countView = TextView(ctx).apply {
-                text = "Menutup dalam $seconds detik..."
+                text = RefocusI18n.blockerCountdown(prefs, seconds)
                 setTextColor(Color.parseColor("#58A6FF"))
                 textSize = 15f
                 gravity = Gravity.CENTER
@@ -709,7 +742,7 @@ class RefocusForegroundService : Service() {
                 setPadding(0, 0, 0, (24 * density).toInt())
             }
             val exitBtn = Button(ctx).apply {
-                text = "Keluar Sekarang"
+                text = RefocusI18n.exitNow(prefs)
                 setTextColor(Color.parseColor("#F0F6FC"))
                 background = GradientDrawable().apply {
                     setColor(Color.parseColor("#2A2E3A"))
@@ -734,7 +767,7 @@ class RefocusForegroundService : Service() {
                     override fun run() {
                         remaining--
                         if (remaining > 0) {
-                            countView.text = "Menutup dalam $remaining detik..."
+                            countView.text = RefocusI18n.blockerCountdown(prefs, remaining)
                             handler.postDelayed(this, 1000)
                         } else {
                             dismissOverlay()
@@ -780,12 +813,6 @@ class RefocusForegroundService : Service() {
         val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
         if (pm?.isInteractive == false) {
             return null
-        }
-
-        val accessPkg = RefocusAccessibilityService.currentForegroundPackage
-        if (accessPkg != null) {
-            if (IGNORED_LAUNCHERS.any { accessPkg.startsWith(it) }) return null
-            return accessPkg
         }
 
         val usm = getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return null
@@ -846,7 +873,7 @@ class RefocusForegroundService : Service() {
             val info = pm.getApplicationInfo(pkg, 0)
             pm.getApplicationLabel(info).toString()
         } catch (_: Exception) {
-            "Aplikasi Distraksi"
+            RefocusI18n.appFallback(prefs)
         }
     }
 
@@ -879,8 +906,8 @@ class RefocusForegroundService : Service() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         val chId = "refocus_alert_channel"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(chId, "Refocus Peringatan", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "Peringatan saat batas waktu penggunaan habis"
+            val channel = NotificationChannel(chId, RefocusI18n.alertChannelName(prefs), NotificationManager.IMPORTANCE_HIGH).apply {
+                description = RefocusI18n.alertChannelDescription(prefs)
                 enableVibration(true)
                 setShowBadge(true)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
@@ -916,8 +943,8 @@ class RefocusForegroundService : Service() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         val chId = "refocus_info_channel"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(chId, "Refocus Notifikasi Selesai", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "Notifikasi saat waktu jeda/cooldown telah selesai"
+            val channel = NotificationChannel(chId, RefocusI18n.infoChannelName(prefs), NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = RefocusI18n.infoChannelDescription(prefs)
                 enableVibration(true)
                 setShowBadge(true)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
@@ -954,9 +981,9 @@ class RefocusForegroundService : Service() {
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
-                CHANNEL_ID, "Refocus Protection Service", NotificationManager.IMPORTANCE_LOW
+                CHANNEL_ID, RefocusI18n.serviceChannelName(prefs), NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Notifikasi tenang untuk menjaga Refocus tetap aktif di latar belakang"
+                description = RefocusI18n.serviceChannelDescription(prefs)
                 setShowBadge(false)
             }
             (getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)
@@ -978,7 +1005,7 @@ class RefocusForegroundService : Service() {
 
         val notification = builder
             .setContentTitle("Refocus")
-            .setContentText("Proteksi aktif di latar belakang")
+            .setContentText(RefocusI18n.foregroundIdleText(prefs))
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentIntent(pi)
             .setOngoing(true)
@@ -1020,15 +1047,4 @@ class RefocusForegroundService : Service() {
         nm.notify(NOTIFICATION_ID, notification)
     }
 
-    override fun onTaskRemoved(rootIntent: Intent?) {
-        super.onTaskRemoved(rootIntent)
-        try {
-            val enabled = prefs.getBoolean(K_ENABLED, false)
-            if (enabled) {
-                scheduleRestart(applicationContext)
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "onTaskRemoved handling: ${e.message}")
-        }
-    }
 }

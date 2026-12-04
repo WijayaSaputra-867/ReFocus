@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../services/platform_service.dart';
+import '../services/translation_service.dart';
 import '../theme.dart';
 
 /// Permission status screen (Phase 2).
@@ -61,13 +63,14 @@ class _PermissionsScreenState extends State<PermissionsScreen>
 
   @override
   Widget build(BuildContext context) {
+    final tr = context.watch<TranslationService>();
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
         backgroundColor: AppColors.background,
         elevation: 0,
         title: Text(
-          'Permissions',
+          tr.t('permissions_title'),
           style: TextStyle(
             color: AppColors.textPrimary,
             fontWeight: FontWeight.w600,
@@ -77,7 +80,7 @@ class _PermissionsScreenState extends State<PermissionsScreen>
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh),
-            tooltip: 'Refresh status',
+            tooltip: tr.t('refresh_status'),
             onPressed: _refresh,
           ),
         ],
@@ -89,15 +92,12 @@ class _PermissionsScreenState extends State<PermissionsScreen>
           : ListView(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
               children: [
-                _SectionHeader(text: 'Required'),
+                _SectionHeader(text: tr.t('required')),
                 const SizedBox(height: 12),
                 _PermissionCard(
                   icon: Icons.bar_chart_outlined,
-                  title: 'Usage Access',
-                  description:
-                      'Lets Refocus see which app is in the foreground so it can '
-                      'track time spent in distracting apps. '
-                      'No data leaves your device.',
+                  title: tr.t('usage_access_title'),
+                  description: tr.t('usage_access_description'),
                   granted: _hasUsage,
                   onFix: () async {
                     await PlatformService.requestUsagePermission();
@@ -106,26 +106,22 @@ class _PermissionsScreenState extends State<PermissionsScreen>
                 const SizedBox(height: 12),
                 _PermissionCard(
                   icon: Icons.layers_outlined,
-                  title: 'Display Over Other Apps',
-                  description:
-                      'Displays the 5-second countdown blocker over distracting apps '
-                      'when your session ends or cooldown is active, then closes them.',
+                  title: tr.t('overlay_title'),
+                  description: tr.t('overlay_description'),
                   granted: _hasOverlay,
                   onFix: () async {
                     await PlatformService.requestOverlayPermission();
                   },
                   onTest: () async {
                     final shown = await PlatformService.showOverlayBlocker(
-                      title: 'Refocus Blocker Test',
-                      message: 'Overlay blocker aktif dan berfungsi normal!',
+                      title: tr.t('test_blocker_title'),
+                      message: tr.t('test_blocker_ok_message'),
                       seconds: 5,
                     );
                     if (!shown && context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            'Gagal menampilkan blocker. Periksa izin overlay di pengaturan.',
-                          ),
+                        SnackBar(
+                          content: Text(tr.t('test_blocker_fail_message')),
                         ),
                       );
                     }
@@ -134,10 +130,8 @@ class _PermissionsScreenState extends State<PermissionsScreen>
                 const SizedBox(height: 12),
                 _PermissionCard(
                   icon: Icons.notifications_outlined,
-                  title: 'Notifications',
-                  description:
-                      'Sends heads-up alert notifications when your social media session time is up '
-                      'and keeps background protection alive.',
+                  title: tr.t('notifications_title'),
+                  description: tr.t('notifications_description'),
                   granted: _hasNotification,
                   onFix: () async {
                     await PlatformService.requestNotificationPermission();
@@ -146,11 +140,8 @@ class _PermissionsScreenState extends State<PermissionsScreen>
                 const SizedBox(height: 12),
                 _PermissionCard(
                   icon: Icons.battery_charging_full_outlined,
-                  title: 'Unrestricted Battery',
-                  description:
-                      'Prevents Android from killing Refocus in the background. '
-                      'Without this, the protection engine may stop after the '
-                      'screen turns off.',
+                  title: tr.t('battery_title'),
+                  description: tr.t('battery_description'),
                   granted: _hasBattery,
                   onFix: () async {
                     await PlatformService.requestIgnoreBatteryOptimization();
@@ -159,23 +150,19 @@ class _PermissionsScreenState extends State<PermissionsScreen>
                 const SizedBox(height: 12),
                 _PermissionCard(
                   icon: Icons.accessibility_new_outlined,
-                  title: 'Accessibility Service (Instant Detection)',
-                  description:
-                      'Provides instant 0-second detection when opening distraction apps and enforces blocking immediately without OS delays.',
+                  title: tr.t('accessibility_title'),
+                  description: tr.t('accessibility_description'),
                   granted: _hasAccessibility,
                   onFix: () async {
                     await PlatformService.requestAccessibilityPermission();
                   },
                 ),
                 const SizedBox(height: 32),
-                _SectionHeader(text: 'Privacy commitment'),
+                _SectionHeader(text: tr.t('privacy_commitment')),
                 const SizedBox(height: 12),
                 _InfoCard(
                   icon: Icons.lock_outline,
-                  text:
-                      'Refocus is fully local-first. Permission data, usage '
-                      'statistics, and app lists never leave your device. '
-                      'There are no accounts, no analytics, and no cloud sync.',
+                  text: tr.t('privacy_commitment_text'),
                 ),
               ],
             ),
@@ -276,7 +263,7 @@ class _PermissionCard extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(vertical: 12),
                 ),
                 onPressed: onFix,
-                child: const Text('Open Settings'),
+                child: Text(context.watch<TranslationService>().t('open_settings')),
               ),
             ),
           ] else if (onTest != null) ...[
@@ -294,7 +281,7 @@ class _PermissionCard extends StatelessWidget {
                 ),
                 icon: const Icon(Icons.visibility_outlined, size: 16),
                 onPressed: onTest,
-                label: const Text('Test Blocker'),
+                label: Text(context.watch<TranslationService>().t('test_blocker')),
               ),
             ),
           ],
@@ -313,7 +300,7 @@ class _StatusBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = granted ? AppColors.accentIdle : AppColors.accentDistracting;
-    final label = granted ? 'Granted' : 'Missing';
+    final label = context.watch<TranslationService>().t(granted ? 'granted' : 'missing');
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(

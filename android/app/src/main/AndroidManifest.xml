@@ -39,6 +39,7 @@
             android:name=".RefocusForegroundService"
             android:enabled="true"
             android:exported="false"
+            android:process=":protection"
             android:stopWithTask="false"
             android:foregroundServiceType="specialUse">
             <property

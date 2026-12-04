@@ -104,6 +104,7 @@ class BackupService {
       final Map<String, dynamic> data = root['payload'] as Map<String, dynamic>;
 
       final prefs = await SharedPreferences.getInstance();
+      await prefs.clear();
       for (final entry in data.entries) {
         final val = entry.value;
         if (val is int) {
