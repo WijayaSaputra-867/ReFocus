@@ -30,6 +30,7 @@ class RefocusAccessibilityService : AccessibilityService() {
         var currentForegroundPackage: String? = null
 
         private val IGNORED_TRANSIENT_PACKAGES = setOf(
+            "com.refocus.app",
             "com.example.refocus",
             "com.android.systemui",
             "com.google.android.inputmethod.latin",
@@ -37,6 +38,13 @@ class RefocusAccessibilityService : AccessibilityService() {
             "com.samsung.android.honeyboard",
             "com.android.permissioncontroller",
             "com.google.android.permissioncontroller"
+        private val BROWSER_PACKAGES = setOf(
+            "com.android.chrome",
+            "org.mozilla.firefox",
+            "com.microsoft.emmx",
+            "com.sec.android.app.sbrowser",
+            "com.brave.browser",
+            "com.opera.browser"
         )
     }
 
@@ -57,17 +65,27 @@ class RefocusAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        if (event == null) return
+        val isStateChange = event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+        val isContentChange = event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        if (!isStateChange && !isContentChange) return
         val pkg = event.packageName?.toString() ?: return
         if (IGNORED_TRANSIENT_PACKAGES.any { pkg.startsWith(it) }) {
-            currentForegroundPackage = null
+            if (isStateChange) currentForegroundPackage = null
             return
         }
 
-        currentForegroundPackage = pkg
-
         val prefs = applicationContext.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
         val enabled = prefs.getBoolean("flutter.protection_enabled", false)
+
+        if (enabled && BROWSER_PACKAGES.contains(pkg) && isBlockedWebsiteOpen(prefs)) {
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            showBlockerOverlay(isDailyLock = false, cooldownRemaining = 0)
+            return
+        }
+
+        if (!isStateChange) return
+        currentForegroundPackage = pkg
 
         if (enabled && RefocusForegroundService.isProtectedApp(applicationContext, pkg)) {
             val now = System.currentTimeMillis()
@@ -90,6 +108,44 @@ class RefocusAccessibilityService : AccessibilityService() {
         }
 
         RefocusForegroundService.onForegroundPackageChanged(this, pkg)
+    }
+
+    private fun isBlockedWebsiteOpen(prefs: SharedPreferences): Boolean {
+        val blocked = getBlockedWebsites(prefs)
+        if (blocked.isEmpty()) return false
+        val root = rootInActiveWindow ?: return false
+        val urlText = findUrlBarText(root, 0)?.lowercase() ?: return false
+        val host = urlText.removePrefix("https://").removePrefix("http://")
+            .substringBefore('/').substringBefore('?').substringBefore(':')
+        return blocked.any { domain -> host == domain || host.endsWith(".$domain") }
+    }
+
+    private fun getBlockedWebsites(prefs: SharedPreferences): List<String> {
+        val raw = prefs.getString("flutter.refocus_blocked_websites", null) ?: return emptyList()
+        return try {
+            val clean = if (raw.startsWith("VGhpcyBpcyB0aGUgcHJlZml4IGZvciBhIGxpc3Qu")) {
+                raw.substring("VGhpcyBpcyB0aGUgcHJlZml4IGZvciBhIGxpc3Qu".length)
+            } else raw
+            val arr = org.json.JSONArray(clean)
+            (0 until arr.length()).map { arr.getString(it).trim().lowercase() }.filter { it.isNotEmpty() }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun findUrlBarText(node: android.view.accessibility.AccessibilityNodeInfo, depth: Int): String? {
+        if (depth > 8) return null
+        val id = node.viewIdResourceName ?: ""
+        if (node.isEditable || id.contains("url_bar") || id.contains("url")) {
+            val text = node.text?.toString()
+            if (!text.isNullOrBlank() && text.contains('.')) return text
+        }
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            val found = findUrlBarText(child, depth + 1)
+            if (found != null) return found
+        }
+        return null
     }
 
     private fun getSafeLong(prefs: SharedPreferences, key: String): Long {

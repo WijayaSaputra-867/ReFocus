@@ -81,6 +81,7 @@ class RefocusForegroundService : Service() {
         private const val K_RESISTED = "flutter.resisted_today"
 
         private val IGNORED_LAUNCHERS = listOf(
+            "com.refocus.app",
             "com.example.refocus",
             "com.android.launcher",
             "com.google.android.launcher",
@@ -125,8 +126,7 @@ class RefocusForegroundService : Service() {
             ),
             "twitter" to listOf(
                 "com.twitter.android",
-                "twitter",
-                "x"
+                "twitter"
             )
         )
 
@@ -239,7 +239,7 @@ class RefocusForegroundService : Service() {
                         val entry = json.getString(i).trim().lowercase()
                         result.add(entry)
                         for ((alias, pkgs) in KNOWN_APP_ALIASES) {
-                            if (entry == alias || entry.contains(alias) || alias.contains(entry)) {
+                            if (entry == alias || pkgs.contains(entry)) {
                                 result.addAll(pkgs)
                             }
                         }
@@ -254,7 +254,7 @@ class RefocusForegroundService : Service() {
                         val entry = item.trim().lowercase()
                         result.add(entry)
                         for ((alias, pkgs) in KNOWN_APP_ALIASES) {
-                            if (entry == alias || entry.contains(alias) || alias.contains(entry)) {
+                            if (entry == alias || pkgs.contains(entry)) {
                                 result.addAll(pkgs)
                             }
                         }
@@ -268,13 +268,15 @@ class RefocusForegroundService : Service() {
         fun isProtectedApp(context: Context, pkg: String): Boolean {
             if (pkg.isBlank()) return false
             val lower = pkg.lowercase().trim()
+            if (lower == context.packageName.lowercase()) return false
             if (IGNORED_LAUNCHERS.any { lower.startsWith(it) }) return false
 
             val protectedList = getProtectedAppList(context)
             if (protectedList.contains(lower)) return true
 
+            val pkgSegments = lower.split('.')
             return protectedList.any { s ->
-                s.length >= 4 && (lower.contains(s) || s.contains(lower))
+                !s.contains('.') && s.length >= 4 && pkgSegments.contains(s.replace(" ", ""))
             }
         }
 
@@ -418,6 +420,24 @@ class RefocusForegroundService : Service() {
 
     // ── Polling ───────────────────────────────────────────────────────────────
 
+    private fun getEffectiveTriggerSeconds(pkg: String, defaultTriggerSec: Int): Int {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return defaultTriggerSec
+        return try {
+            val raw = prefs.getString("flutter.refocus_category_rules", null) ?: return defaultTriggerSec
+            val rules = org.json.JSONObject(raw)
+            val categoryName = when (packageManager.getApplicationInfo(pkg, 0).category) {
+                android.content.pm.ApplicationInfo.CATEGORY_SOCIAL -> "Social"
+                android.content.pm.ApplicationInfo.CATEGORY_GAME -> "Games"
+                android.content.pm.ApplicationInfo.CATEGORY_VIDEO,
+                android.content.pm.ApplicationInfo.CATEGORY_AUDIO -> "Entertainment"
+                else -> return defaultTriggerSec
+            }
+            if (rules.has(categoryName)) rules.getInt(categoryName).coerceAtLeast(1) else defaultTriggerSec
+        } catch (_: Exception) {
+            defaultTriggerSec
+        }
+    }
+
     private fun startPolling() {
         stopPolling()
         val r = object : Runnable {
@@ -525,7 +545,8 @@ class RefocusForegroundService : Service() {
         if (isProtected) {
             currentActivePackage = foreground
             lastProtectedAppSeenAt = now
-            val appName = getAppDisplayName(foreground)
+            val appName = getAppDisplayName(foreground!!)
+            val effectiveTriggerSec = getEffectiveTriggerSeconds(foreground, triggerSec)
 
             when {
                 status == "daily_locked" || status == "dailyLocked" || sessions >= limit -> {
@@ -537,7 +558,7 @@ class RefocusForegroundService : Service() {
                 status == "distracting" -> {
                     val nextElapsed = elapsed + 1
                     val nextTotal = getSafeInt(prefs, K_TOTAL_DISTRACTION, 0) + 1
-                    if (nextElapsed >= triggerSec) {
+                    if (nextElapsed >= effectiveTriggerSec) {
                         // Distraction time is up! Enter cooldown and cover app with overlay blocker!
                         val until = System.currentTimeMillis() + cooldownSec * 1000L
                         prefs.edit()
@@ -559,7 +580,7 @@ class RefocusForegroundService : Service() {
                             RefocusI18n.runningSessionText(
                                 prefs,
                                 formatSeconds(nextElapsed),
-                                formatSeconds(triggerSec)
+                                formatSeconds(effectiveTriggerSec)
                             )
                         )
                     }
@@ -568,7 +589,7 @@ class RefocusForegroundService : Service() {
                     // Was idle / paused -> resume or start distraction session from saved elapsed time!
                     val nextElapsed = elapsed + 1
                     val nextTotal = getSafeInt(prefs, K_TOTAL_DISTRACTION, 0) + 1
-                    if (nextElapsed >= triggerSec) {
+                    if (nextElapsed >= effectiveTriggerSec) {
                         val until = System.currentTimeMillis() + cooldownSec * 1000L
                         prefs.edit()
                             .putString(K_STATUS, "cooldown")
@@ -590,7 +611,7 @@ class RefocusForegroundService : Service() {
                             RefocusI18n.runningSessionText(
                                 prefs,
                                 formatSeconds(nextElapsed),
-                                formatSeconds(triggerSec)
+                                formatSeconds(effectiveTriggerSec)
                             )
                         )
                     }

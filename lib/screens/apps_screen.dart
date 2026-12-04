@@ -36,10 +36,10 @@ class _AppsScreenState extends State<AppsScreen> {
     }
   }
 
-  void _showAddAppDialog(BuildContext context) {
+  void _showAddAppDialog(BuildContext context) async {
     final controller = TextEditingController();
     final tr = context.read<TranslationService>();
-    showDialog(
+    await showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,
@@ -88,6 +88,7 @@ class _AppsScreenState extends State<AppsScreen> {
         ],
       ),
     );
+    controller.dispose();
   }
 
   @override

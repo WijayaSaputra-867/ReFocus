@@ -219,10 +219,10 @@ class _RulesScreenState extends State<RulesScreen> {
     );
   }
 
-  void _showBackupDialog(BuildContext context) {
+  void _showBackupDialog(BuildContext context) async {
     final passCtrl = TextEditingController();
     final tr = context.read<TranslationService>();
-    showDialog(
+    await showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,
@@ -332,15 +332,16 @@ class _RulesScreenState extends State<RulesScreen> {
         ],
       ),
     );
+    passCtrl.dispose();
   }
 
   void _showWebsiteBlockingDialog(
     BuildContext context,
     AdvancedFeaturesService service,
-  ) {
+  ) async {
     final tr = context.read<TranslationService>();
     final siteCtrl = TextEditingController();
-    showDialog(
+    await showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setDlgState) => AlertDialog(
@@ -432,6 +433,7 @@ class _RulesScreenState extends State<RulesScreen> {
         ),
       ),
     );
+    siteCtrl.dispose();
   }
 
   void _showCategoryDialog(

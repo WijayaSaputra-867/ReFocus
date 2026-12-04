@@ -84,17 +84,22 @@ class ProtectionNotifier extends ChangeNotifier {
     }
 
     final savedStatusName = _prefs.getString(_kStatus);
-    final savedStatus = (savedStatusName == 'daily_locked')
+    var savedStatus = (savedStatusName == 'daily_locked')
         ? ProtectionStatus.dailyLocked
         : ProtectionStatus.values.firstWhere(
             (e) => e.name == savedStatusName,
             orElse: () => ProtectionStatus.idle,
           );
 
-    final savedCooldown = _prefs.getInt(_kCooldownRemaining) ?? 0;
+    var savedCooldown = _prefs.getInt(_kCooldownRemaining) ?? 0;
     final savedElapsed = _prefs.getInt(_kElapsed) ?? 0;
     final rawSessions = _prefs.getInt(_kSessions) ?? 0;
-    final sessions = rawSessions.clamp(0, _settings.dailySessionLimit);
+    var sessions = rawSessions.clamp(0, _settings.dailySessionLimit);
+    final resolved = _resolveExpiredCooldown(savedStatus, savedCooldown, sessions);
+    savedStatus = resolved.$1;
+    savedCooldown = resolved.$2;
+    sessions = resolved.$3;
+
     final enabled = _prefs.getBool(_kEnabled) ?? false;
     final totalDistraction = _prefs.getInt(_kTotalDistraction) ?? 0;
     final resisted = _prefs.getInt(_kResisted) ?? 0;
@@ -111,7 +116,35 @@ class ProtectionNotifier extends ChangeNotifier {
     );
 
     _onboardingCompleted = _prefs.getBool(_kOnboardingCompleted) ?? false;
+  }
 
+  (ProtectionStatus, int, int) _resolveExpiredCooldown(
+    ProtectionStatus status,
+    int cooldownRemaining,
+    int sessions,
+  ) {
+    final savedCooldownUntil = _prefs.getInt('cooldown_until_epoch_ms') ?? 0;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    var nextStatus = status;
+    var nextCooldown = cooldownRemaining;
+    var nextSessions = sessions;
+
+    if (nextStatus == ProtectionStatus.cooldown && savedCooldownUntil > 0) {
+      if (nowMs >= savedCooldownUntil) {
+        nextSessions = (nextSessions + 1).clamp(0, _settings.dailySessionLimit);
+        nextStatus = (nextSessions >= _settings.dailySessionLimit)
+            ? ProtectionStatus.dailyLocked
+            : ProtectionStatus.idle;
+        nextCooldown = 0;
+        _prefs.setInt('cooldown_until_epoch_ms', 0);
+        _prefs.setInt(_kCooldownRemaining, 0);
+        _prefs.setString(_kStatus, nextStatus.name);
+        _prefs.setInt(_kSessions, nextSessions);
+      } else {
+        nextCooldown = ((savedCooldownUntil - nowMs) / 1000).ceil();
+      }
+    }
+    return (nextStatus, nextCooldown, nextSessions);
   }
 
   void _rolloverIfNewDay() {
@@ -192,7 +225,7 @@ class ProtectionNotifier extends ChangeNotifier {
     'youtube': ['com.google.android.youtube', 'youtube'],
     'mobile legends': ['com.mobile.legends', 'mobile legends', 'mobilelegends'],
     'facebook': ['com.facebook.katana', 'com.facebook.lite', 'facebook'],
-    'twitter': ['com.twitter.android', 'twitter', 'x'],
+    'twitter': ['com.twitter.android', 'twitter'],
   };
 
   /// Sets whether [appOrPkg] should be treated as a protected/distraction app.
@@ -243,15 +276,19 @@ class ProtectionNotifier extends ChangeNotifier {
     if (e == t) return true;
 
     for (final aliases in _knownAppAliases.values) {
-      final entryInAliases = aliases.any((a) => e == a || e.contains(a));
-      final targetInAliases = aliases.any((a) => t == a || t.contains(a));
-      if (entryInAliases && targetInAliases) return true;
+      if (aliases.contains(e) && aliases.contains(t)) return true;
     }
 
     // Display name stored, package name queried ("Netflix" vs
-    // "com.netflix.mediaclient") or the other way around.
-    if (e.length >= 3 && t.contains(e)) return true;
-    if (t.length >= 3 && e.contains(t)) return true;
+    // "com.netflix.mediaclient") or the other way around: match only against
+    // dot-separated package segments so short substrings never false-positive.
+    final eIsPkg = e.contains('.');
+    final tIsPkg = t.contains('.');
+    if (eIsPkg != tIsPkg) {
+      final pkg = eIsPkg ? e : t;
+      final name = (eIsPkg ? t : e).replaceAll(' ', '');
+      if (name.length >= 4 && pkg.split('.').contains(name)) return true;
+    }
 
     return false;
   }
@@ -260,7 +297,9 @@ class ProtectionNotifier extends ChangeNotifier {
     if (_protectedApps.contains(appOrPkg)) return true;
     final lower = appOrPkg.toLowerCase().trim();
     if (lower.isEmpty) return false;
-    if (lower == 'com.example.refocus') return false;
+    if (lower == 'com.refocus.app' || lower == 'com.example.refocus') {
+      return false;
+    }
 
     return _protectedApps.any((p) => _isSameApp(p, appOrPkg));
   }
@@ -291,11 +330,14 @@ class ProtectionNotifier extends ChangeNotifier {
     final enabled = !_snap.protectionEnabled;
     _prefs.setBool(_kEnabled, enabled);
     _stopTicker();
+    final keepLockState = _snap.status == ProtectionStatus.cooldown ||
+        _snap.status == ProtectionStatus.dailyLocked;
     _snap = _snap.copyWith(
       protectionEnabled: enabled,
-      status: ProtectionStatus.idle,
+      status: keepLockState ? _snap.status : ProtectionStatus.idle,
       elapsedSeconds: 0,
-      cooldownRemainingSeconds: 0,
+      cooldownRemainingSeconds:
+          keepLockState ? _snap.cooldownRemainingSeconds : 0,
     );
     _saveSnap();
     if (enabled) {
@@ -351,7 +393,8 @@ class ProtectionNotifier extends ChangeNotifier {
         final totalDistraction =
             (nativeState['totalDistractionSeconds'] as int?) ?? 0;
         final resisted = (nativeState['resistedToday'] as int?) ?? 0;
-        final enabled = _snap.protectionEnabled;
+        final enabled =
+            (nativeState['protectionEnabled'] as bool?) ?? _snap.protectionEnabled;
 
         final isLocked = sessions >= _settings.dailySessionLimit;
         final newSnap = ProtectionSnapshot(
@@ -381,32 +424,17 @@ class ProtectionNotifier extends ChangeNotifier {
               orElse: () => ProtectionStatus.idle,
             );
 
-      final savedCooldownUntil = _prefs.getInt('cooldown_until_epoch_ms') ?? 0;
-      final nowMs = DateTime.now().millisecondsSinceEpoch;
-      int savedCooldown = 0;
-      if (savedCooldownUntil > nowMs) {
-        savedCooldown = ((savedCooldownUntil - nowMs) / 1000).ceil();
-      } else {
-        savedCooldown = _prefs.getInt(_kCooldownRemaining) ?? 0;
-      }
-
       final rawSessions = _prefs.getInt(_kSessions) ?? 0;
       var sessions = rawSessions.clamp(0, _settings.dailySessionLimit);
 
-      // Cooldown naturally elapsed while app was closed or swiped away
-      if (savedStatus == ProtectionStatus.cooldown &&
-          savedCooldownUntil > 0 &&
-          nowMs >= savedCooldownUntil) {
-        sessions = (sessions + 1).clamp(0, _settings.dailySessionLimit);
-        savedStatus = (sessions >= _settings.dailySessionLimit)
-            ? ProtectionStatus.dailyLocked
-            : ProtectionStatus.idle;
-        savedCooldown = 0;
-        _prefs.setInt('cooldown_until_epoch_ms', 0);
-        _prefs.setInt(_kCooldownRemaining, 0);
-        _prefs.setString(_kStatus, savedStatus.name);
-        _prefs.setInt(_kSessions, sessions);
-      }
+      final resolved = _resolveExpiredCooldown(
+        savedStatus,
+        _prefs.getInt(_kCooldownRemaining) ?? 0,
+        sessions,
+      );
+      savedStatus = resolved.$1;
+      final savedCooldown = resolved.$2;
+      sessions = resolved.$3;
 
       final savedElapsed = _prefs.getInt(_kElapsed) ?? 0;
       final enabled = _prefs.getBool(_kEnabled) ?? false;

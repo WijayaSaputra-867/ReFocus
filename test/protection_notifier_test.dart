@@ -212,4 +212,49 @@ void main() {
       expect(notifier.snap.status, ProtectionStatus.distracting);
     },
   );
+
+  test('expired cooldown is resolved on _load()', () async {
+    final now = DateTime.now();
+    final today =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    SharedPreferences.setMockInitialValues({
+      'sessions_date': today,
+      'protection_status': 'cooldown',
+      'cooldown_remaining': 120,
+      'cooldown_until_epoch_ms': now.millisecondsSinceEpoch - 5000,
+      'sessions_today': 1,
+      'daily_session_limit': 5,
+    });
+
+    final notifier = await ProtectionNotifier.create();
+    expect(notifier.snap.status, ProtectionStatus.idle);
+    expect(notifier.snap.cooldownRemainingSeconds, 0);
+    expect(notifier.snap.sessionsToday, 2);
+  });
+
+  test('toggleProtection does not bypass active cooldown', () async {
+    final notifier = await ProtectionNotifier.create();
+    notifier.toggleProtection();
+    notifier.applySnapshot(
+      notifier.snap.copyWith(
+        status: ProtectionStatus.cooldown,
+        cooldownRemainingSeconds: 300,
+      ),
+    );
+
+    notifier.toggleProtection();
+    notifier.toggleProtection();
+    expect(notifier.snap.status, ProtectionStatus.cooldown);
+    expect(notifier.snap.cooldownRemainingSeconds, 300);
+  });
+
+  test('short substrings do not false-positive match unrelated packages', () async {
+    final notifier = await ProtectionNotifier.create();
+    notifier.toggleApp('Twitter');
+    expect(notifier.isAppProtected('com.twitter.android'), isTrue);
+    expect(notifier.isAppProtected('com.example.xapp'), isFalse);
+
+    notifier.toggleApp('app');
+    expect(notifier.isAppProtected('com.whatsapp'), isFalse);
+  });
 }

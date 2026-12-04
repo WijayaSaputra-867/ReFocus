@@ -79,6 +79,20 @@ void main() {
       );
       expect(token.isNotEmpty, isTrue);
     });
+
+    test('tampered backup fails without clearing existing preferences', () async {
+      SharedPreferences.setMockInitialValues({'trigger_seconds': 300});
+      final backupStr = await BackupService.createEncryptedBackup('secret');
+
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt('trigger_seconds', 999);
+
+      final tampered =
+          '${backupStr.substring(0, backupStr.length - 4)}AAAA';
+      final ok = await BackupService.restoreFromBackup(tampered, 'secret');
+      expect(ok, isFalse);
+      expect(prefs.getInt('trigger_seconds'), 999);
+    });
   });
 
   group('Phase 6: AdvancedFeaturesService', () {

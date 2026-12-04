@@ -105,19 +105,60 @@ class MainActivity : FlutterActivity() {
                 }
                 "getProtectionState" -> {
                     val prefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-                    val status = prefs.getString("flutter.protection_status", "idle") ?: "idle"
-                    val elapsed = getSafeInt(prefs, "flutter.elapsed_seconds", 0)
-                    val cooldownRemaining = getSafeInt(prefs, "flutter.cooldown_remaining", 0)
-                    val sessions = getSafeInt(prefs, "flutter.sessions_today", 0)
+                    val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+                    val savedDate = prefs.getString("flutter.sessions_date", today) ?: today
+                    if (savedDate != today) {
+                        prefs.edit()
+                            .putString("flutter.sessions_date", today)
+                            .putInt("flutter.sessions_today", 0)
+                            .putInt("flutter.elapsed_seconds", 0)
+                            .putInt("flutter.cooldown_remaining", 0)
+                            .putLong("flutter.cooldown_until_epoch_ms", 0L)
+                            .putString("flutter.protection_status", "idle")
+                            .putInt("flutter.total_distraction_seconds", 0)
+                            .putInt("flutter.resisted_today", 0)
+                            .apply()
+                    }
+
+                    var status = prefs.getString("flutter.protection_status", "idle") ?: "idle"
+                    var elapsed = getSafeInt(prefs, "flutter.elapsed_seconds", 0)
+                    var cooldownRemaining = getSafeInt(prefs, "flutter.cooldown_remaining", 0)
+                    var sessions = getSafeInt(prefs, "flutter.sessions_today", 0)
+                    val limit = getSafeInt(prefs, "flutter.daily_session_limit", 5)
                     val totalDistraction = getSafeInt(prefs, "flutter.total_distraction_seconds", 0)
-                    val resisted = getSafeInt(prefs, "flutter.resisted_today", 0)
+                    var resisted = getSafeInt(prefs, "flutter.resisted_today", 0)
+                    val enabled = prefs.getBoolean("flutter.protection_enabled", false)
+
+                    val cooldownUntil = getSafeLong(prefs, "flutter.cooldown_until_epoch_ms")
+                    val now = System.currentTimeMillis()
+                    if (status == "cooldown" && cooldownUntil > 0L) {
+                        if (now >= cooldownUntil) {
+                            sessions = (sessions + 1).coerceAtMost(limit)
+                            status = if (sessions >= limit) "daily_locked" else "idle"
+                            cooldownRemaining = 0
+                            elapsed = 0
+                            resisted += 1
+                            prefs.edit()
+                                .putString("flutter.protection_status", status)
+                                .putInt("flutter.sessions_today", sessions)
+                                .putInt("flutter.cooldown_remaining", 0)
+                                .putLong("flutter.cooldown_until_epoch_ms", 0L)
+                                .putInt("flutter.elapsed_seconds", 0)
+                                .putInt("flutter.resisted_today", resisted)
+                                .apply()
+                        } else {
+                            cooldownRemaining = ((cooldownUntil - now) / 1000).toInt().coerceAtLeast(1)
+                        }
+                    }
+
                     result.success(mapOf(
                         "status" to status,
                         "elapsedSeconds" to elapsed,
                         "cooldownRemaining" to cooldownRemaining,
                         "sessionsToday" to sessions,
                         "totalDistractionSeconds" to totalDistraction,
-                        "resistedToday" to resisted
+                        "resistedToday" to resisted,
+                        "protectionEnabled" to enabled
                     ))
                 }
                 "hasNotificationPermission" -> {
@@ -537,6 +578,32 @@ class MainActivity : FlutterActivity() {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK
             }
             startActivity(intent)
+        }
+    }
+
+    override fun onDestroy() {
+        val wm = (getSystemService(Context.WINDOW_SERVICE)
+            ?: applicationContext.getSystemService(Context.WINDOW_SERVICE)) as? WindowManager
+        if (wm != null) {
+            dismissOverlay(wm)
+        } else {
+            activeOverlayView = null
+            overlayRunnable?.let { overlayHandler?.removeCallbacks(it) }
+            overlayRunnable = null
+            overlayHandler = null
+        }
+        super.onDestroy()
+    }
+
+    private fun getSafeLong(prefs: android.content.SharedPreferences, key: String): Long {
+        return try {
+            prefs.getLong(key, 0L)
+        } catch (_: Exception) {
+            try {
+                prefs.getInt(key, 0).toLong()
+            } catch (_: Exception) {
+                0L
+            }
         }
     }
 
