@@ -836,11 +836,17 @@ class RefocusForegroundService : Service() {
             return null
         }
 
+        // Split-screen / floating window: if any visible window is a protected app, prioritize it.
+        RefocusAccessibilityService.instance?.getVisibleProtectedApp(applicationContext)?.let {
+            return it
+        }
+
         val usm = getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return null
         if (!hasUsagePermission()) return null
 
         val now = System.currentTimeMillis()
         var latestPkg: String? = null
+        val resumedPackages = mutableSetOf<String>()
 
         // Query last 30 seconds of events
         try {
@@ -850,16 +856,27 @@ class RefocusForegroundService : Service() {
                 events.getNextEvent(event)
                 when (event.eventType) {
                     UsageEvents.Event.ACTIVITY_RESUMED -> {
-                        latestPkg = event.packageName
+                        val pkg = event.packageName
+                        if (pkg != null) {
+                            latestPkg = pkg
+                            resumedPackages.add(pkg)
+                        }
+                    }
+                    UsageEvents.Event.ACTIVITY_PAUSED,
+                    UsageEvents.Event.ACTIVITY_STOPPED -> {
+                        event.packageName?.let { resumedPackages.remove(it) }
                     }
                     UsageEvents.Event.SCREEN_NON_INTERACTIVE -> {
                         latestPkg = null
+                        resumedPackages.clear()
                     }
                 }
             }
         } catch (e: Exception) {
             Log.w(TAG, "queryEvents error: ${e.message}")
         }
+
+        resumedPackages.firstOrNull { isProtectedApp(it) }?.let { return it }
 
         // Fallback to queryUsageStats if no recent resumed event in window
         if (latestPkg == null) {

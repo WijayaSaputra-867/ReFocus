@@ -68,9 +68,10 @@ class RefocusAccessibilityService : AccessibilityService() {
         if (event == null) return
         val isStateChange = event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
         val isContentChange = event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
-        if (!isStateChange && !isContentChange) return
-        val pkg = event.packageName?.toString() ?: return
-        if (IGNORED_TRANSIENT_PACKAGES.any { pkg.startsWith(it) }) {
+        val isWindowsChange = event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
+        if (!isStateChange && !isContentChange && !isWindowsChange) return
+        val pkg = event.packageName?.toString()
+        if (pkg != null && IGNORED_TRANSIENT_PACKAGES.any { pkg.startsWith(it) }) {
             if (isStateChange) currentForegroundPackage = null
             return
         }
@@ -78,16 +79,17 @@ class RefocusAccessibilityService : AccessibilityService() {
         val prefs = applicationContext.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
         val enabled = prefs.getBoolean("flutter.protection_enabled", false)
 
-        if (enabled && BROWSER_PACKAGES.contains(pkg) && isBlockedWebsiteOpen(prefs)) {
+        if (enabled && ((pkg != null && BROWSER_PACKAGES.contains(pkg)) || isWindowsChange) && isBlockedWebsiteOpen(prefs)) {
             performGlobalAction(GLOBAL_ACTION_HOME)
             showBlockerOverlay(isDailyLock = false, cooldownRemaining = 0)
             return
         }
 
-        if (!isStateChange) return
-        currentForegroundPackage = pkg
+        if (!isStateChange && !isWindowsChange) return
+        val activePkg = getVisibleProtectedApp(applicationContext) ?: pkg ?: return
+        currentForegroundPackage = activePkg
 
-        if (enabled && RefocusForegroundService.isProtectedApp(applicationContext, pkg)) {
+        if (enabled && RefocusForegroundService.isProtectedApp(applicationContext, activePkg)) {
             val now = System.currentTimeMillis()
             val cooldownUntil = getSafeLong(prefs, "flutter.cooldown_until_epoch_ms")
             val status = prefs.getString("flutter.protection_status", "idle") ?: "idle"
@@ -107,17 +109,38 @@ class RefocusAccessibilityService : AccessibilityService() {
             }
         }
 
-        RefocusForegroundService.onForegroundPackageChanged(this, pkg)
+        RefocusForegroundService.onForegroundPackageChanged(this, activePkg)
+    }
+
+    fun getVisibleProtectedApp(context: Context): String? {
+        return try {
+            windows.firstNotNullOfOrNull { win ->
+                if (win.type != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) return@firstNotNullOfOrNull null
+                val winPkg = win.root?.packageName?.toString() ?: return@firstNotNullOfOrNull null
+                if (RefocusForegroundService.isProtectedApp(context, winPkg)) winPkg else null
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun isBlockedWebsiteOpen(prefs: SharedPreferences): Boolean {
         val blocked = getBlockedWebsites(prefs)
         if (blocked.isEmpty()) return false
-        val root = rootInActiveWindow ?: return false
-        val urlText = findUrlBarText(root, 0)?.lowercase() ?: return false
-        val host = urlText.removePrefix("https://").removePrefix("http://")
-            .substringBefore('/').substringBefore('?').substringBefore(':')
-        return blocked.any { domain -> host == domain || host.endsWith(".$domain") }
+        val roots = try {
+            windows.filter { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }
+                .mapNotNull { it.root }
+                .filter { BROWSER_PACKAGES.contains(it.packageName?.toString()) }
+        } catch (_: Exception) {
+            emptyList()
+        }
+        val candidates = if (roots.isNotEmpty()) roots else listOfNotNull(rootInActiveWindow)
+        return candidates.any { root ->
+            val urlText = findUrlBarText(root, 0)?.trim()?.lowercase() ?: return@any false
+            val host = urlText.removePrefix("https://").removePrefix("http://")
+                .substringBefore('/').substringBefore('?').substringBefore(':')
+            blocked.any { domain -> host == domain || host.endsWith(".$domain") }
+        }
     }
 
     private fun getBlockedWebsites(prefs: SharedPreferences): List<String> {
