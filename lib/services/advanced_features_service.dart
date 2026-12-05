@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 class AdvancedFeaturesService extends ChangeNotifier {
   static const String _keyBlockedWebsites = 'refocus_blocked_websites';
   static const String _keyCategoryRules = 'refocus_category_rules';
+  static const String _keyActiveCategory = 'refocus_active_category';
   static const String _keyWidgetState = 'widget_refocus_state';
 
   List<String> _blockedWebsites = [
@@ -18,13 +19,15 @@ class AdvancedFeaturesService extends ChangeNotifier {
   ];
 
   Map<String, int> _categoryRules = {
-    'Social': 15 * 60, // 15 mins default
-    'Entertainment': 30 * 60,
-    'Games': 20 * 60,
+    'Social': 5 * 60,
+    'Entertainment': 20 * 60,
+    'Games': 30 * 60,
   };
+  String? _activeCategory = 'Social';
 
   List<String> get blockedWebsites => List.unmodifiable(_blockedWebsites);
   Map<String, int> get categoryRules => Map.unmodifiable(_categoryRules);
+  String get activeCategory => _activeCategory ?? 'Social';
 
   AdvancedFeaturesService._();
 
@@ -44,6 +47,7 @@ class AdvancedFeaturesService extends ChangeNotifier {
         service._categoryRules = decoded.map((k, v) => MapEntry(k, v as int));
       } catch (_) {}
     }
+    service._activeCategory = prefs.getString(_keyActiveCategory) ?? 'Social';
 
     return service;
   }
@@ -78,6 +82,17 @@ class AdvancedFeaturesService extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> selectCategory(String? category) async {
+    _activeCategory = category;
+    final prefs = await SharedPreferences.getInstance();
+    if (category == null) {
+      await prefs.remove(_keyActiveCategory);
+    } else {
+      await prefs.setString(_keyActiveCategory, category);
+    }
+    notifyListeners();
+  }
+
   Future<void> reloadFromStorage() async {
     final prefs = await SharedPreferences.getInstance();
 
@@ -94,9 +109,9 @@ class AdvancedFeaturesService extends ChangeNotifier {
 
     final savedCategories = prefs.getString(_keyCategoryRules);
     _categoryRules = {
-      'Social': 15 * 60,
-      'Entertainment': 30 * 60,
-      'Games': 20 * 60,
+      'Social': 5 * 60,
+      'Entertainment': 20 * 60,
+      'Games': 30 * 60,
     };
     if (savedCategories != null) {
       try {
@@ -104,6 +119,7 @@ class AdvancedFeaturesService extends ChangeNotifier {
         _categoryRules = decoded.map((k, v) => MapEntry(k, v as int));
       } catch (_) {}
     }
+    _activeCategory = prefs.getString(_keyActiveCategory) ?? 'Social';
 
     notifyListeners();
   }

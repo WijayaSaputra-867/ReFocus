@@ -61,6 +61,45 @@ class _RulesScreenState extends State<RulesScreen> {
       body: ListView(
         padding: const EdgeInsets.all(24),
         children: [
+          Row(
+            children: advanced.categoryRules.entries.map((entry) {
+              final selected = advanced.activeCategory == entry.key;
+              return Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: ChoiceChip(
+                    label: Center(
+                      child: Text(
+                        _categoryLabel(context, entry.key),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    selected: selected,
+                    selectedColor: AppColors.accentIdle,
+                    backgroundColor: AppColors.surface,
+                    labelStyle: TextStyle(
+                      color: selected
+                          ? AppColors.background
+                          : AppColors.textPrimary,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 12,
+                    ),
+                    showCheckmark: false,
+                    onSelected: (_) async {
+                      final protection = context.read<ProtectionNotifier>();
+                      await advanced.selectCategory(entry.key);
+                      final updated = _draft.copyWith(triggerSeconds: entry.value);
+                      protection.updateSettings(updated);
+                      if (mounted) {
+                        setState(() => _draft = updated);
+                      }
+                    },
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 16),
           _RuleSlider(
             label: tr.t('trigger_duration'),
             sublabel: _fmtMinutes(_draft.triggerSeconds),
@@ -108,6 +147,10 @@ class _RulesScreenState extends State<RulesScreen> {
             ),
             onPressed: () {
               context.read<ProtectionNotifier>().updateSettings(_draft);
+              advanced.setCategoryLimit(
+                advanced.activeCategory,
+                _draft.triggerSeconds,
+              );
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
                   content: Text(tr.t('rules_saved')),
@@ -441,6 +484,7 @@ class _RulesScreenState extends State<RulesScreen> {
     AdvancedFeaturesService service,
   ) {
     final tr = context.read<TranslationService>();
+    final protection = context.read<ProtectionNotifier>();
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -452,27 +496,39 @@ class _RulesScreenState extends State<RulesScreen> {
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: service.categoryRules.entries.map((entry) {
-            final mins = entry.value ~/ 60;
+            final isSelected = service.activeCategory == entry.key;
             return ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(
+                isSelected
+                    ? Icons.radio_button_checked
+                    : Icons.radio_button_unchecked,
+                color: isSelected
+                    ? AppColors.accentIdle
+                    : AppColors.textSecondary,
+              ),
               title: Text(
                 _categoryLabel(context, entry.key),
-                style: TextStyle(color: AppColors.textPrimary),
+                style: TextStyle(
+                  color: isSelected
+                      ? AppColors.accentIdle
+                      : AppColors.textPrimary,
+                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
+                ),
               ),
-              trailing: DropdownButton<int>(
-                value: mins,
-                dropdownColor: AppColors.surface,
-                underline: const SizedBox.shrink(),
-                style: TextStyle(color: AppColors.accentIdle),
-                items: [10, 15, 20, 30, 45, 60]
-                    .map((m) => DropdownMenuItem(value: m, child: Text('$m m')))
-                    .toList(),
-                onChanged: (newMins) {
-                  if (newMins != null) {
-                    service.setCategoryLimit(entry.key, newMins * 60);
-                    Navigator.pop(ctx);
-                  }
-                },
+              trailing: Text(
+                '${entry.value ~/ 60} m',
+                style: TextStyle(color: AppColors.textSecondary),
               ),
+              onTap: () async {
+                await service.selectCategory(entry.key);
+                final updated = _draft.copyWith(triggerSeconds: entry.value);
+                protection.updateSettings(updated);
+                if (mounted) {
+                  setState(() => _draft = updated);
+                }
+                if (ctx.mounted) Navigator.pop(ctx);
+              },
             );
           }).toList(),
         ),

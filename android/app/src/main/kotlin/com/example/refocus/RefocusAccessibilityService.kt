@@ -38,6 +38,7 @@ class RefocusAccessibilityService : AccessibilityService() {
             "com.samsung.android.honeyboard",
             "com.android.permissioncontroller",
             "com.google.android.permissioncontroller"
+        )
         private val BROWSER_PACKAGES = setOf(
             "com.android.chrome",
             "org.mozilla.firefox",
@@ -72,7 +73,6 @@ class RefocusAccessibilityService : AccessibilityService() {
         if (!isStateChange && !isContentChange && !isWindowsChange) return
         val pkg = event.packageName?.toString()
         if (pkg != null && IGNORED_TRANSIENT_PACKAGES.any { pkg.startsWith(it) }) {
-            if (isStateChange) currentForegroundPackage = null
             return
         }
 
@@ -146,9 +146,13 @@ class RefocusAccessibilityService : AccessibilityService() {
     private fun getBlockedWebsites(prefs: SharedPreferences): List<String> {
         val raw = prefs.getString("flutter.refocus_blocked_websites", null) ?: return emptyList()
         return try {
-            val clean = if (raw.startsWith("VGhpcyBpcyB0aGUgcHJlZml4IGZvciBhIGxpc3Qu")) {
-                raw.substring("VGhpcyBpcyB0aGUgcHJlZml4IGZvciBhIGxpc3Qu".length)
-            } else raw
+            val clean = when {
+                raw.startsWith("VGhpcyBpcyB0aGUgcHJlZml4IGZvciBhIGxpc3Qu!") ->
+                    raw.substring("VGhpcyBpcyB0aGUgcHJlZml4IGZvciBhIGxpc3Qu!".length)
+                raw.startsWith("VGhpcyBpcyB0aGUgcHJlZml4IGZvciBhIGxpc3Qu") ->
+                    raw.substring("VGhpcyBpcyB0aGUgcHJlZml4IGZvciBhIGxpc3Qu".length)
+                else -> raw
+            }
             val arr = org.json.JSONArray(clean)
             (0 until arr.length()).map { arr.getString(it).trim().lowercase() }.filter { it.isNotEmpty() }
         } catch (_: Exception) {

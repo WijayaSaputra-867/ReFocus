@@ -229,10 +229,12 @@ class RefocusForegroundService : Service() {
             try {
                 val raw = prefs.getString(K_APPS, null)
                 if (raw != null) {
-                    val clean = if (raw.startsWith("VGhpcyBpcyB0aGUgcHJlZml4IGZvciBhIGxpc3Qu")) {
-                        raw.substring("VGhpcyBpcyB0aGUgcHJlZml4IGZvciBhIGxpc3Qu".length)
-                    } else {
-                        raw
+                    val clean = when {
+                        raw.startsWith("VGhpcyBpcyB0aGUgcHJlZml4IGZvciBhIGxpc3Qu!") ->
+                            raw.substring("VGhpcyBpcyB0aGUgcHJlZml4IGZvciBhIGxpc3Qu!".length)
+                        raw.startsWith("VGhpcyBpcyB0aGUgcHJlZml4IGZvciBhIGxpc3Qu") ->
+                            raw.substring("VGhpcyBpcyB0aGUgcHJlZml4IGZvciBhIGxpc3Qu".length)
+                        else -> raw
                     }
                     val json = org.json.JSONArray(clean)
                     for (i in 0 until json.length()) {
@@ -840,6 +842,11 @@ class RefocusForegroundService : Service() {
         RefocusAccessibilityService.instance?.getVisibleProtectedApp(applicationContext)?.let {
             return it
         }
+        RefocusAccessibilityService.currentForegroundPackage?.let { accPkg ->
+            if (IGNORED_LAUNCHERS.none { accPkg.startsWith(it) }) {
+                return accPkg
+            }
+        }
 
         val usm = getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return null
         if (!hasUsagePermission()) return null
@@ -848,9 +855,9 @@ class RefocusForegroundService : Service() {
         var latestPkg: String? = null
         val resumedPackages = mutableSetOf<String>()
 
-        // Query last 30 seconds of events
+        // Query last 10 minutes of events so already-open apps are still detected
         try {
-            val events = usm.queryEvents(now - 30_000L, now)
+            val events = usm.queryEvents(now - 600_000L, now)
             val event = UsageEvents.Event()
             while (events.hasNextEvent()) {
                 events.getNextEvent(event)
@@ -878,11 +885,14 @@ class RefocusForegroundService : Service() {
 
         resumedPackages.firstOrNull { isProtectedApp(it) }?.let { return it }
 
-        // Fallback to queryUsageStats if no recent resumed event in window
+        // Fallback to queryUsageStats if no recent resumed event in window, ignoring launchers/self
         if (latestPkg == null) {
             try {
-                val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, now - 60_000L, now)
-                val top = stats?.maxByOrNull { it.lastTimeUsed }?.packageName
+                val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, now - 600_000L, now)
+                val top = stats
+                    ?.filter { s -> s.packageName != null && IGNORED_LAUNCHERS.none { s.packageName.startsWith(it) } }
+                    ?.maxByOrNull { it.lastTimeUsed }
+                    ?.packageName
                 if (top != null) {
                     latestPkg = top
                 }
