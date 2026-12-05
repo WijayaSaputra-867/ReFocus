@@ -422,24 +422,6 @@ class RefocusForegroundService : Service() {
 
     // ── Polling ───────────────────────────────────────────────────────────────
 
-    private fun getEffectiveTriggerSeconds(pkg: String, defaultTriggerSec: Int): Int {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return defaultTriggerSec
-        return try {
-            val raw = prefs.getString("flutter.refocus_category_rules", null) ?: return defaultTriggerSec
-            val rules = org.json.JSONObject(raw)
-            val categoryName = when (packageManager.getApplicationInfo(pkg, 0).category) {
-                android.content.pm.ApplicationInfo.CATEGORY_SOCIAL -> "Social"
-                android.content.pm.ApplicationInfo.CATEGORY_GAME -> "Games"
-                android.content.pm.ApplicationInfo.CATEGORY_VIDEO,
-                android.content.pm.ApplicationInfo.CATEGORY_AUDIO -> "Entertainment"
-                else -> return defaultTriggerSec
-            }
-            if (rules.has(categoryName)) rules.getInt(categoryName).coerceAtLeast(1) else defaultTriggerSec
-        } catch (_: Exception) {
-            defaultTriggerSec
-        }
-    }
-
     private fun startPolling() {
         stopPolling()
         val r = object : Runnable {
@@ -548,7 +530,6 @@ class RefocusForegroundService : Service() {
             currentActivePackage = foreground
             lastProtectedAppSeenAt = now
             val appName = getAppDisplayName(foreground!!)
-            val effectiveTriggerSec = getEffectiveTriggerSeconds(foreground, triggerSec)
 
             when {
                 status == "daily_locked" || status == "dailyLocked" || sessions >= limit -> {
@@ -557,41 +538,10 @@ class RefocusForegroundService : Service() {
                 status == "cooldown" -> {
                     triggerBlocker(isDailyLock = false)
                 }
-                status == "distracting" -> {
-                    val nextElapsed = elapsed + 1
-                    val nextTotal = getSafeInt(prefs, K_TOTAL_DISTRACTION, 0) + 1
-                    if (nextElapsed >= effectiveTriggerSec) {
-                        // Distraction time is up! Enter cooldown and cover app with overlay blocker!
-                        val until = System.currentTimeMillis() + cooldownSec * 1000L
-                        prefs.edit()
-                            .putString(K_STATUS, "cooldown")
-                            .putInt(K_ELAPSED, 0)
-                            .putInt(K_COOLDOWN_REMAINING, cooldownSec)
-                            .putLong(K_COOLDOWN_UNTIL, until)
-                            .putInt(K_TOTAL_DISTRACTION, nextTotal)
-                            .apply()
-                        scheduleRestart(applicationContext, until + 1000L)
-                        triggerBlocker(isDailyLock = false)
-                    } else {
-                        prefs.edit()
-                            .putInt(K_ELAPSED, nextElapsed)
-                            .putInt(K_TOTAL_DISTRACTION, nextTotal)
-                            .apply()
-                        updateForegroundNotification(
-                            "Refocus • $appName",
-                            RefocusI18n.runningSessionText(
-                                prefs,
-                                formatSeconds(nextElapsed),
-                                formatSeconds(effectiveTriggerSec)
-                            )
-                        )
-                    }
-                }
                 else -> {
-                    // Was idle / paused -> resume or start distraction session from saved elapsed time!
                     val nextElapsed = elapsed + 1
                     val nextTotal = getSafeInt(prefs, K_TOTAL_DISTRACTION, 0) + 1
-                    if (nextElapsed >= effectiveTriggerSec) {
+                    if (nextElapsed >= triggerSec) {
                         val until = System.currentTimeMillis() + cooldownSec * 1000L
                         prefs.edit()
                             .putString(K_STATUS, "cooldown")
@@ -613,7 +563,7 @@ class RefocusForegroundService : Service() {
                             RefocusI18n.runningSessionText(
                                 prefs,
                                 formatSeconds(nextElapsed),
-                                formatSeconds(effectiveTriggerSec)
+                                formatSeconds(triggerSec)
                             )
                         )
                     }
