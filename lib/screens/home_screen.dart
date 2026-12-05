@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../domain/focus_notifier.dart';
@@ -156,59 +155,6 @@ class HomeScreen extends StatelessWidget {
                 enabled: snap.protectionEnabled,
                 onToggle: notifier.toggleProtection,
               ),
-
-              const SizedBox(height: 16),
-
-              // ── Dev helper (cycles states for UI preview) ──────────────────
-              // ponytail: remove when platform channel is wired
-              if (kDebugMode)
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    TextButton(
-                      onPressed: () {
-                        if (snap.status == ProtectionStatus.distracting) {
-                          notifier.onAppBackgrounded();
-                        } else {
-                          notifier.onAppForegrounded('TikTok');
-                        }
-                      },
-                      child: Text(
-                        snap.status == ProtectionStatus.distracting
-                            ? tr.t('dev_exit_app')
-                            : tr.t('dev_open_tiktok'),
-                        style: TextStyle(
-                          color: AppColors.accentIdle,
-                          fontSize: 11,
-                        ),
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: notifier.debugAdvanceState,
-                      child: Text(
-                        '${tr.t('dev_cycle')} (${snap.status.name})',
-                        style: TextStyle(
-                          color: AppColors.textSecondary,
-                          fontSize: 11,
-                        ),
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: () => PlatformService.showOverlayBlocker(
-                        title: tr.t('test_blocker_title'),
-                        message: tr.t('test_blocker_preview_message'),
-                        seconds: 5,
-                      ),
-                      child: Text(
-                        tr.t('test_blocker'),
-                        style: TextStyle(
-                          color: AppColors.accentDistracting,
-                          fontSize: 11,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
             ],
           ),
         ),

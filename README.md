@@ -61,7 +61,7 @@ Refocus is designed with privacy in mind. It keeps the important data on the dev
 
 ## Download (Android)
 
-- **Latest release**: [ReFocus-v1.0.2.apk](releases/ReFocus-v1.0.2.apk) (also available via [GitHub Releases](../../releases))
+- **Latest release**: [ReFocus-v1.0.3.apk](releases/ReFocus-v1.0.3.apk) (also available via [GitHub Releases](../../releases))
 - Download the `.apk` on your Android device and allow **Install unknown apps** when prompted.
 
 ## How to use it
