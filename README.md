@@ -59,6 +59,11 @@ Refocus is useful for:
 
 Refocus is designed with privacy in mind. It keeps the important data on the device instead of sending it to a server. The goal is to give users more control and less pressure while still creating a helpful experience.
 
+## Download (Android)
+
+- **Latest release**: [ReFocus-v1.0.2.apk](releases/ReFocus-v1.0.2.apk) (also available via [GitHub Releases](../../releases))
+- Download the `.apk` on your Android device and allow **Install unknown apps** when prompted.
+
 ## How to use it
 
 1. Open the app.
