@@ -78,6 +78,9 @@ class RefocusAccessibilityService : AccessibilityService() {
 
         val prefs = applicationContext.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
         val enabled = prefs.getBoolean("flutter.protection_enabled", false)
+        if (enabled && RefocusForegroundService.instance == null) {
+            RefocusForegroundService.startService(this)
+        }
 
         if (enabled && ((pkg != null && BROWSER_PACKAGES.contains(pkg)) || isWindowsChange) && isBlockedWebsiteOpen(prefs)) {
             performGlobalAction(GLOBAL_ACTION_HOME)

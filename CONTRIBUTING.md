@@ -19,7 +19,7 @@ Thank you for your interest in contributing to Refocus! Refocus is an open-sourc
 ### Clone & Setup
 
 ```bash
-git clone https://github.com/your-repo/refocus.git
+https://github.com/WijayaSaputra-867/ReFocus.git
 cd refocus
 flutter pub get
 ```

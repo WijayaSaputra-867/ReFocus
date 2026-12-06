@@ -338,6 +338,17 @@ class RefocusForegroundService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        try {
+            if (prefs.getBoolean(K_ENABLED, false)) {
+                scheduleRestart(applicationContext, System.currentTimeMillis() + 500L)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "onTaskRemoved handling: ${e.message}")
+        }
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         if (instance == this) instance = null
